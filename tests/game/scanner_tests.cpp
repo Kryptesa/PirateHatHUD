@@ -176,6 +176,12 @@ int main() {
   std::vector<uint8_t> roots(std::begin(root), std::end(root));
   CHECK(phi::scan_ui_root_code(roots, 0x1000).root_slot == 0x1000);
   CHECK(phi::scan_ui_root_code(roots, 0).status == phi::ScanStatus::found);
+  // The launcher in 2.06.00 reads a global after the constructor stores.
+  auto updated = roots;
+  const uint8_t updated_tail[] =
+    {0x8B, 0x0D, 0xA0, 0xA6, 0x70, 0x03, 0x81, 0xE9, 0x0F, 0x53, 0xC0, 0x9C};
+  std::copy(std::begin(updated_tail), std::end(updated_tail), updated.begin() + 25);
+  CHECK(phi::scan_ui_root_code(updated, 0x1000).root_slot == 0x1000);
   CHECK(
     phi::scan_ui_root_code(std::span(roots).first(20), 0x1000).status == phi::ScanStatus::no_match
   );
@@ -190,6 +196,6 @@ int main() {
   CHECK(
     phi::scan_ui_root_code(positive, UINTPTR_MAX - roots.size()).status == phi::ScanStatus::no_match
   );
-  roots.insert(roots.end(), std::begin(root), std::end(root));
+  roots.insert(roots.end(), updated.begin(), updated.end());
   CHECK(phi::scan_ui_root_code(roots, 0x1000).status == phi::ScanStatus::ambiguous);
 }

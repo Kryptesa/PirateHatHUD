@@ -16,9 +16,9 @@ MinimapState sample_minimap(
   const auto expanded = layout == UiLayout::expanded;
   const auto definition_shift = expanded ? 8u : 0u;
   const auto canvas_offset = expanded ? 0x410u : 0x3F0u;
-  auto named = [&](uintptr_t definition, const char* expected) {
+  auto named = [&](uintptr_t definition, uintptr_t name_offset, const char* expected) {
     uintptr_t name = 0;
-    if (!read_field(read, definition, 0xF8 + definition_shift, name) || !name) {
+    if (!read_field(read, definition, name_offset, name) || !name) {
       return false;
     }
     const auto length = std::strlen(expected);
@@ -32,15 +32,25 @@ MinimapState sample_minimap(
   };
 
   uintptr_t script = 0, view = 0, body = 0, canvas = 0, definition = 0, backlink = 0;
+  if (!read_field(read, root, 0x118, script) || !read_field(read, root, 0x120, view)) {
+    return MinimapState::unknown;
+  }
+
+  // EXE 1.0.0.3840 moves the name pointer independently of the other definition fields.
+  const auto name_offset = 0xF8u + definition_shift;
+  const auto standard_name = named(view, name_offset, "MinimapView");
+  const auto moved_name = expanded && named(view, 0x108, "MinimapView");
+  if (standard_name == moved_name) {
+    return MinimapState::unknown;
+  }
+  const auto widget_name_offset = moved_name ? 0x108u : name_offset;
+
   if (
-    !read_field(read, root, 0x118, script) ||
-    !read_field(read, root, 0x120, view) ||
-    !named(view, "MinimapView") ||
     !read_field(read, script, 8, body) ||
-    !named(body, "MinimapHudBody") ||
+    !named(body, widget_name_offset, "MinimapHudBody") ||
     !read_field(read, script, canvas_offset, canvas) ||
     !read_field(read, canvas, 8, definition) ||
-    !named(definition, "MinimapCanvas") ||
+    !named(definition, widget_name_offset, "MinimapCanvas") ||
     !read_field(read, definition, 0xD8 + definition_shift, backlink) ||
     backlink != canvas
   ) {

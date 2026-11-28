@@ -12,7 +12,7 @@
     }                                                                                              \
   } while (false)
 
-int test_layout(phi::detail::UiLayout layout) {
+int test_layout(phi::detail::UiLayout layout, uintptr_t name_offset) {
   using namespace phi;
   constexpr uintptr_t module = 0x140000000;
   const bool expanded = layout == detail::UiLayout::expanded;
@@ -69,11 +69,11 @@ int test_layout(phi::detail::UiLayout layout) {
   ptr(0x600000 + canvas_offset, canvas);
   ptr(canvas + 8, first);
   ptr(first + 0xD8 + definition_shift, canvas);
-  ptr(first + 0xF8 + definition_shift, 0xD00000);
+  ptr(first + name_offset, 0xD00000);
   text(0xD00000, "MinimapCanvas");
-  ptr(body + 0xF8 + definition_shift, 0xD01000);
+  ptr(body + name_offset, 0xD01000);
   text(0xD01000, "MinimapHudBody");
-  ptr(view + 0xF8 + definition_shift, 0xD02000);
+  ptr(view + name_offset, 0xD02000);
   text(0xD02000, "MinimapView");
   for (size_t i = 0; i < 9; ++i) {
     const auto definition = first + i * 0x1000;
@@ -90,6 +90,17 @@ int test_layout(phi::detail::UiLayout layout) {
   CHECK(sample() == MinimapState::visible);
   const auto wrong_layout = expanded ? detail::UiLayout::original : detail::UiLayout::expanded;
   CHECK(detail::sample_minimap(module, read, &location, wrong_layout) == MinimapState::unknown);
+  if (expanded) {
+    const uintptr_t other_name_offset = name_offset == 0x100 ? 0x108 : 0x100;
+    ptr(view + other_name_offset, 0xD02000);
+    CHECK(sample() == MinimapState::unknown);
+    memory.erase(view + other_name_offset);
+    memory.erase(body + name_offset);
+    ptr(body + other_name_offset, 0xD01000);
+    CHECK(sample() == MinimapState::unknown);
+    memory.erase(body + other_name_offset);
+    ptr(body + name_offset, 0xD01000);
+  }
 
   detail::UiLayoutSelection selection;
   using namespace std::chrono_literals;
@@ -203,7 +214,7 @@ int test_layout(phi::detail::UiLayout layout) {
   ptr(0x600000 + canvas_offset, 0x810000);
   ptr(0x810008, 0xA00000);
   ptr(0xA000D8 + definition_shift, 0x810000);
-  ptr(0xA000F8 + definition_shift, 0xD00000);
+  ptr(0xA00000 + name_offset, 0xD00000);
   ptr(0xA00038, first + 0x1000);
   ptr(0xA000C0 + definition_shift, 0xC00000);
   put(0xA000B0 + definition_shift, uint8_t{0xD0});
@@ -249,10 +260,12 @@ int test_layout(phi::detail::UiLayout layout) {
 }
 
 int main() {
-  for (const auto layout : {phi::detail::UiLayout::original, phi::detail::UiLayout::expanded}) {
-    if (const auto result = test_layout(layout)) {
-      return result;
-    }
+  using phi::detail::UiLayout;
+  if (const auto result = test_layout(UiLayout::original, 0xF8)) {
+    return result;
   }
-  return 0;
+  if (const auto result = test_layout(UiLayout::expanded, 0x108)) {
+    return result;
+  }
+  return test_layout(UiLayout::expanded, 0x100);
 }

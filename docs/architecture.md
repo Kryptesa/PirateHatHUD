@@ -242,11 +242,12 @@ one also shares the equip condition, so event hashes or equip requirement alone
 cannot identify the hat. Rejected or unreadable descriptors leave the last hat
 capture intact. The equip requirement is descriptor identity, not an independent
 live equipment sample; equipment gating still relies on the game's hat handler.
-The saved argument is RBP+200 for the verified EXE 1.0.0.3576 fingerprint and
-RBP+1F0 for EXE 1.0.0.3663 and the original layout. The register holding the descriptor is unsuitable:
-event dispatch can overwrite it before the first enter instruction. Static
-inspection confirms the saved argument and fields in EXE 1.0.0.3576, and earlier
-runtime research distinguishes the hat from three other finder descriptors.
+The saved argument is RBP+200 for the verified EXE 1.0.0.3576 and 1.0.0.3840
+fingerprints and RBP+1F0 for EXE 1.0.0.3663 and the original layout. Event dispatch
+can overwrite the register holding that argument before the first enter instruction.
+On EXE 1.0.0.3840, the hat descriptor and another finder both use command C1.
+The remaining builds use command C0. The drop condition distinguishes the other
+finder even when it shares the command, equip condition and both event hashes.
 Compiled checks with the hat on/off and after equipment changes remain required.
 
 Signals preserve subscription order. Unsubscription takes effect during the current

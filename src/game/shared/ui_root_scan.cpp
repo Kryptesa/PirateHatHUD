@@ -5,7 +5,8 @@ namespace phi {
 
 namespace {
 
-// Verified launcher constructor; RIP-relative operands alone are masked.
+// Match the vtable initialization, root store and ready flag write.
+// The instructions after these stores vary by game build.
 constexpr uint8_t context[] = {
   0x90,
   0x48,
@@ -31,59 +32,10 @@ constexpr uint8_t context[] = {
   0,
   0,
   0,
-  3,
-  0x48,
-  0xC7,
-  0x44,
-  0x24,
-  0x40,
-  0,
-  0,
-  0,
-  0,
-  0x48,
-  0x85,
-  0xDB
+  3
 };
-constexpr uint8_t context_mask[] = {
-  1,
-  1,
-  1,
-  1,
-  0,
-  0,
-  0,
-  0,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  0,
-  0,
-  0,
-  0,
-  1,
-  1,
-  0,
-  0,
-  0,
-  0,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1
-};
+constexpr uint8_t context_mask[] =
+  {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1};
 
 PatternQuery query() {
   return {{context, context_mask}};

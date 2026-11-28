@@ -7,7 +7,9 @@ retained while menus or cutscenes hide the minimap.
 ## Runtime sampling
 
 The UI root pointer slot comes from a unique executable launcher constructor
-signature. Its RIP-relative store supplies the slot address, which must be
+signature covering the vtable initialization, root store and ready flag write.
+Crimson Desert 2.06.00 (EXE 1.0.0.3840) changed the instructions after these stores.
+The RIP-relative root store supplies the slot address, which must be
 aligned and inside the loaded image. Missing or ambiguous code rejects startup;
 there is no historical RVA fallback.
 
@@ -50,7 +52,9 @@ minimap can validate the layout. The observer samples the selected layout until
 its data becomes unavailable. It then retries both layouts at most once every
 100 ms. The observer logs a successful selection at info level.
 
-EXE 1.0.0.3576 and 1.0.0.3663 use the expanded UI layout.
+EXE 1.0.0.3576 and 1.0.0.3663 use the expanded UI layout. On EXE 1.0.0.3840,
+the expanded layout puts the definition name at +108. The sampler requires
+one exact `MinimapView` name match and uses that offset for the body and canvas.
 
 On 2026-11-18 the compiled samplers on EXE 1.0.0.3663 reported a visible minimap
 and a closed menu with the expanded layout. Both returned unknown with the original layout.
@@ -61,7 +65,7 @@ and a treasure activation at 10:40:25 UTC. The tester saw the icon and heard the
 | --- | --- | --- |
 | Binding node to render root | +10 | +28 |
 | Script to native minimap canvas | +3F0 | +410 |
-| Definition name pointer | +F8 | +100 |
+| Definition name pointer | +F8 | +100 or +108 |
 | Definition canvas backlink | +D8 | +E0 |
 | Definition draw flags | +B0 | +B8 |
 | Definition computed properties | +C0 | +C8 |

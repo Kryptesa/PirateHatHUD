@@ -25,7 +25,7 @@ std::atomic<bool> g_capturing{false};
 std::atomic<std::uintptr_t> g_state_base{0};
 std::atomic<std::uint64_t> g_hook_events{0};
 std::atomic<std::uint32_t> g_pre_state{UINT32_MAX};
-std::atomic<std::uintptr_t> g_descriptor_offset{0};
+std::atomic<detail::TreasureDescriptorLayout> g_descriptor_layout{};
 
 std::uint32_t read_pre_state(std::uintptr_t base) {
   if (!base || base > UINTPTR_MAX - patterns::kStateOffset - sizeof(std::uint32_t)) {
@@ -42,7 +42,7 @@ std::uint32_t read_pre_state(std::uintptr_t base) {
 void capture_state(safetyhook::Context& ctx) {
   if (
     g_capturing.load(std::memory_order_acquire) &&
-    detail::is_hat_treasure_source(ctx.rbp, g_descriptor_offset.load(std::memory_order_relaxed))
+    detail::is_hat_treasure_source(ctx.rbp, g_descriptor_layout.load(std::memory_order_relaxed))
   ) {
     g_pre_state.store(read_pre_state(ctx.rsi), std::memory_order_relaxed);
     g_state_base.store(ctx.rsi, std::memory_order_release);
@@ -175,11 +175,8 @@ bool TreasureObserver::start() {
     stop();
     return false;
   }
-  g_descriptor_offset.store(
-    detail::treasure_descriptor_stack_offset(
-      nt.FileHeader.TimeDateStamp,
-      nt.OptionalHeader.SizeOfImage
-    )
+  g_descriptor_layout.store(
+    detail::treasure_descriptor_layout(nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage)
   );
 
   // Prepare both hooks before allowing either to execute callbacks.

@@ -15,11 +15,17 @@
 
 int main() {
   using namespace phi;
-  CHECK(detail::treasure_descriptor_stack_offset(0x6AED2E85, 0x13CC4000) == 0x200);
-  CHECK(detail::treasure_descriptor_stack_offset(0x6AF5D198, 0x144E9000) == 0x1F0);
-  CHECK(detail::treasure_descriptor_stack_offset(0, 0) == 0x1F0);
-  CHECK(detail::treasure_descriptor_stack_offset(0x6AED2E85, 0x13CC4001) == 0x1F0);
-  CHECK(detail::treasure_descriptor_stack_offset(0x6AED2E84, 0x13CC4000) == 0x1F0);
+  const auto original = detail::treasure_descriptor_layout(0x6AF5D198, 0x144E9000);
+  const auto moved = detail::treasure_descriptor_layout(0x6AED2E85, 0x13CC4000);
+  const auto current = detail::treasure_descriptor_layout(0x6B07E5E9, 0x13D05000);
+  CHECK(original.stack_offset == 0x1F0 && original.command == 0xC0);
+  CHECK(moved.stack_offset == 0x200 && moved.command == 0xC0);
+  CHECK(current.stack_offset == 0x200 && current.command == 0xC1);
+  const auto unmatched = detail::treasure_descriptor_layout(0x6B07E5E9, 0x13D05001);
+  CHECK(unmatched.stack_offset == 0x1F0 && unmatched.command == 0xC0);
+  CHECK(detail::treasure_descriptor_layout(0, 0).stack_offset == 0x1F0);
+  CHECK(detail::treasure_descriptor_layout(0x6AED2E85, 0x13CC4001).stack_offset == 0x1F0);
+  CHECK(detail::treasure_descriptor_layout(0x6AED2E84, 0x13CC4000).stack_offset == 0x1F0);
   std::array<std::uint8_t, 0x80> descriptor{};
   auto write_descriptor = [&](std::size_t offset, auto value) {
     std::memcpy(descriptor.data() + offset, &value, sizeof(value));
@@ -35,32 +41,34 @@ int main() {
   std::array<std::uint8_t, 0x210> frame{};
   const auto frame_address = reinterpret_cast<std::uintptr_t>(frame.data());
   auto source = reinterpret_cast<std::uintptr_t>(descriptor.data());
-  for (const auto offset : {0x1F0u, 0x200u}) {
+  for (const auto layout : {original, moved, current}) {
     frame.fill(0);
-    std::memcpy(frame.data() + offset, &source, sizeof(source));
-    CHECK(detail::is_hat_treasure_source(frame_address, offset));
-    CHECK(!detail::is_hat_treasure_source(frame_address, offset == 0x200 ? 0x1F0 : 0x200));
+    descriptor[0x4C] = layout.command;
+    std::memcpy(frame.data() + layout.stack_offset, &source, sizeof(source));
+    CHECK(detail::is_hat_treasure_source(frame_address, layout));
+    const auto other_stack = layout.stack_offset == 0x200 ? original : moved;
+    CHECK(!detail::is_hat_treasure_source(frame_address, other_stack));
 
     // A non-hat finder shares both event hashes and the equip condition, but
     // uses drop condition 2. It must not become the source of icon/sound events.
     descriptor[0x7C] = 2;
-    CHECK(!detail::is_hat_treasure_source(frame_address, offset));
+    CHECK(!detail::is_hat_treasure_source(frame_address, layout));
     descriptor[0x7C] = 1;
     for (const auto field : {0x40u, 0x4Cu, 0x4Eu, 0x58u, 0x74u, 0x78u}) {
       descriptor[field] ^= 1;
-      CHECK(!detail::is_hat_treasure_source(frame_address, offset));
+      CHECK(!detail::is_hat_treasure_source(frame_address, layout));
       descriptor[field] ^= 1;
     }
-    CHECK(detail::is_hat_treasure_source(frame_address, offset));
+    CHECK(detail::is_hat_treasure_source(frame_address, layout));
   }
-  CHECK(!detail::is_hat_treasure_source(0, 0x200));
-  CHECK(!detail::is_hat_treasure_source(frame_address, 0));
-  CHECK(!detail::is_hat_treasure_source(UINTPTR_MAX, 0x200));
-  CHECK(!detail::is_hat_treasure_source(frame_address, UINTPTR_MAX));
-  CHECK(!detail::is_hat_treasure_source(1, 0x200));
+  CHECK(!detail::is_hat_treasure_source(frame_address, moved));
+  CHECK(!detail::is_hat_treasure_source(0, current));
+  CHECK(!detail::is_hat_treasure_source(frame_address, {}));
+  CHECK(!detail::is_hat_treasure_source(UINTPTR_MAX, current));
+  CHECK(!detail::is_hat_treasure_source(1, current));
   for (const auto invalid : {std::uintptr_t{0}, std::uintptr_t{1}, UINTPTR_MAX}) {
     std::memcpy(frame.data() + 0x200, &invalid, sizeof(invalid));
-    CHECK(!detail::is_hat_treasure_source(frame_address, 0x200));
+    CHECK(!detail::is_hat_treasure_source(frame_address, current));
   }
 
   constexpr std::uintptr_t base = 0x100000;
