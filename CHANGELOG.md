@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.2.7 - 2026-11-28
+
+- Restored the treasure icon and notification sound on Crimson Desert 2.06.00
+  (game EXE 1.0.0.3840) by updating UI discovery, minimap sampling and the
+  Pirate King Hat detection filter.
+- The optional hat radius override is unavailable on this game executable.
+
 ## 1.2.6 - 2026-11-18
 
 - Detect the known minimap, menu and audio settings layouts automatically.
