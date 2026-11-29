@@ -10,6 +10,12 @@ namespace phi::detail {
 namespace {
 constexpr size_t kRadiusOffset = 0x70;
 constexpr size_t kObjectSize = 0x80;
+constexpr uint32_t kEquipCondition = 0x52029BCF;
+constexpr uint32_t kHatGimmickKey = 1001887;
+constexpr char kHatGimmickName[] = "TreasureBox_Finder_Emmisive";
+constexpr std::string_view kGimmickInfoManagerType = ".?AVGimmickInfoManager@pa@@";
+constexpr std::string_view kAnimationMetadataType = ".?AVAnimationMetaData@pa@@";
+constexpr std::string_view kGimmickChartType = ".?AVGimmickChart@pa@@";
 constexpr std::string_view kDataType = ".?AVGimmickEventHandlerData_SearchNearLevelGimmick@pa@@";
 constexpr std::string_view kPoolType =
   ".?AV?$CompressedObjectMemoryPool@VGimmickEventHandlerData_SearchNearLevelGimmick@pa@@"
@@ -91,12 +97,70 @@ bool header(const RangeLocation& location, const MemoryReader& read, PoolHeader&
     value.count <= value.first_capacity + (value.block_count - 1) * value.next_capacity;
 }
 
-std::optional<RangeTarget> find_once(const RangeLocation& location, const MemoryReader& read) {
-  PoolHeader before{};
+bool read_finder(
+  const MemoryReader& read,
+  uintptr_t owner,
+  uintptr_t object,
+  uint8_t expected_command,
+  const std::array<uint32_t, 2>& expected_kinds,
+  std::optional<RangeTarget>& found
+) {
+  uint32_t condition = 0, count = 0, capacity = 0, detect = 0, exit = 0;
+  uint8_t command = 0, category = 0, equipped = 0, drop_condition = 0;
+  uintptr_t keys = 0;
+  float radius = 0;
   if (
-    !header(location, read, before) ||
-    !type_matches(location, read, location.data_vtable, kDataType)
+    !read_field(read, object, 0x40, condition) ||
+    !read_field(read, object, 0x4C, command) ||
+    !read_field(read, object, 0x4E, category) ||
+    !read_field(read, object, 0x58, equipped) ||
+    !read_field(read, object, 0x60, keys) ||
+    !read_field(read, object, 0x68, count) ||
+    !read_field(read, object, 0x6C, capacity) ||
+    !read_field(read, object, kRadiusOffset, radius) ||
+    !read_field(read, object, 0x74, detect) ||
+    !read_field(read, object, 0x78, exit) ||
+    !read_field(read, object, 0x7C, drop_condition)
   ) {
+    return false;
+  }
+  if (
+    command != expected_command ||
+    category != 2 ||
+    equipped != 1 ||
+    condition != kEquipCondition ||
+    count != 2 ||
+    capacity < count ||
+    capacity > 4096 ||
+    drop_condition != 1 ||
+    detect != 0x9B28835C ||
+    exit != 0xCC908146
+  ) {
+    return true;
+  }
+  std::array<uint32_t, 2> kinds{};
+  if (
+    !keys ||
+    keys % alignof(uint32_t) ||
+    !read_field(read, keys, 0, kinds) ||
+    !std::isfinite(radius) ||
+    radius <= 0 ||
+    radius > 100000
+  ) {
+    return false;
+  }
+  if (kinds == expected_kinds) {
+    if (found) {
+      return false;
+    }
+    found = RangeTarget{owner, object, keys, radius};
+  }
+  return true;
+}
+
+std::optional<RangeTarget> find_in_pool(const RangeLocation& location, const MemoryReader& read) {
+  PoolHeader before{};
+  if (!header(location, read, before)) {
     return {};
   }
   std::optional<RangeTarget> found;
@@ -112,70 +176,199 @@ std::optional<RangeTarget> find_once(const RangeLocation& location, const Memory
       !add_address(block, element_index * kObjectSize, object) ||
       object % alignof(uintptr_t) ||
       !read_field(read, object, 0, vtable) ||
-      vtable != location.data_vtable
+      vtable != location.data_vtable ||
+      !read_finder(read, before.pool, object, 0xC0, {18, 19}, found)
     ) {
       return {};
     }
-    // Match the hat's equip condition, two treasure kinds and enter/exit events.
-    uint32_t condition = 0, count = 0, capacity = 0, detect = 0, exit = 0;
-    uint8_t command = 0, category = 0, equipped = 0, drop_condition = 0;
-    uintptr_t keys = 0;
-    std::array<uint32_t, 2> kinds{};
-    float radius = 0;
-    if (
-      !read_field(read, object, 0x40, condition) ||
-      !read_field(read, object, 0x4C, command) ||
-      !read_field(read, object, 0x4E, category) ||
-      !read_field(read, object, 0x58, equipped) ||
-      !read_field(read, object, 0x60, keys) ||
-      !read_field(read, object, 0x68, count) ||
-      !read_field(read, object, 0x6C, capacity) ||
-      !read_field(read, object, kRadiusOffset, radius) ||
-      !read_field(read, object, 0x74, detect) ||
-      !read_field(read, object, 0x78, exit) ||
-      !read_field(read, object, 0x7C, drop_condition)
-    ) {
-      return {};
-    }
-    if (
-      command != 0xC0 ||
-      category != 2 ||
-      equipped != 1 ||
-      condition != 0x52029BCF ||
-      count != 2 ||
-      capacity < count ||
-      capacity > 4096 ||
-      drop_condition != 1 ||
-      detect != 0x9B28835C ||
-      exit != 0xCC908146
-    ) {
-      continue;
-    }
-    if (
-      !keys ||
-      keys % alignof(uint32_t) ||
-      !read(keys, kinds.data(), sizeof(kinds)) ||
-      !std::isfinite(radius) ||
-      radius <= 0 ||
-      radius > 100000
-    ) {
-      return {};
-    }
-    if (kinds != std::array<uint32_t, 2>{18, 19}) {
-      continue;
-    }
-    if (found) {
-      return {}; // Never choose between ambiguous hat descriptors.
-    }
-    found = RangeTarget{before.pool, object, keys, radius};
   }
   PoolHeader after{};
   return header(location, read, after) && before == after ? found : std::nullopt;
 }
+
+bool read_pointer(const MemoryReader& read, uintptr_t base, size_t offset, uintptr_t& value) {
+  return read_field(read, base, offset, value) && value && value % alignof(uintptr_t) == 0;
+}
+
+bool has_type(
+  const RangeLocation& location,
+  const MemoryReader& read,
+  uintptr_t object,
+  std::string_view expected
+) {
+  uintptr_t vtable = 0;
+  return read_pointer(read, object, 0, vtable) && type_matches(location, read, vtable, expected);
+}
+
+std::optional<uint16_t> hat_chart_index(const RangeLocation& location, const MemoryReader& read) {
+  uintptr_t manager = 0, buckets = 0, nodes = 0, bucket = 0;
+  uint32_t bucket_count = 0, node_count = 0, bucket_size = 0;
+  if (
+    !read_pointer(read, location.chart.gimmick_info_slot, 0, manager) ||
+    !has_type(location, read, manager, kGimmickInfoManagerType) ||
+    !read_field(read, manager, 0x48, bucket_count) ||
+    !bucket_count ||
+    bucket_count > 65536 ||
+    !read_field(read, manager, 0x4C, node_count) ||
+    !node_count ||
+    node_count > 65536 ||
+    !read_pointer(read, manager, 0x58, buckets) ||
+    !read_pointer(read, manager, 0x60, nodes) ||
+    !add_address(buckets, (kHatGimmickKey % bucket_count) * 0x100, bucket) ||
+    !read_field(read, bucket, 0, bucket_size) ||
+    bucket_size > 31
+  ) {
+    return {};
+  }
+
+  // Resolve the public key using the same bucket and index table as the chart cache loader.
+  std::optional<uint16_t> index;
+  for (uint32_t i = 0; i < bucket_size; ++i) {
+    std::array<uint32_t, 2> entry{};
+    if (!read_field(read, bucket, 8 + i * 8, entry)) {
+      return {};
+    }
+    if (entry[0] != kHatGimmickKey) {
+      continue;
+    }
+    uintptr_t node = 0;
+    uint32_t key = 0;
+    uint16_t entry_index = 0;
+    if (
+      index ||
+      entry[1] >= node_count ||
+      !read_pointer(read, nodes, entry[1] * sizeof(uintptr_t), node) ||
+      !read_field(read, node, 4, key) ||
+      key != kHatGimmickKey ||
+      !read_field(read, node, 8, entry_index) ||
+      entry_index == UINT16_MAX
+    ) {
+      return {};
+    }
+    index = entry_index;
+  }
+
+  uintptr_t entries = 0, name = 0;
+  uint32_t count = 0, key = 0;
+  std::array<char, sizeof(kHatGimmickName)> text{};
+  if (
+    !index ||
+    !read_field(read, manager, 0x20, count) ||
+    *index >= count ||
+    count > 65536 ||
+    !read_pointer(read, manager, 0x18, entries) ||
+    !read_field(read, entries, *index * 0x30, key) ||
+    key != kHatGimmickKey ||
+    !read_pointer(read, entries, *index * 0x30 + 8, name) ||
+    !read_field(read, name, 0x18, text) ||
+    std::memcmp(text.data(), kHatGimmickName, text.size()) != 0
+  ) {
+    return {};
+  }
+  return index;
+}
+
+uintptr_t find_hat_chart(const RangeLocation& location, const MemoryReader& read) {
+  // The chart cache is embedded at AnimationMetaData + 0x180.
+  constexpr size_t kCacheOffset = 0x180;
+  const auto hat_index = hat_chart_index(location, read);
+  uintptr_t game_data = 0, cache = 0, charts = 0, chart = 0;
+  uint32_t count = 0, capacity = 0;
+  uint16_t index = 0;
+  if (
+    !hat_index ||
+    !read_pointer(read, location.chart.game_data_slot, 0, game_data) ||
+    !read_pointer(read, game_data, 0x20, cache) ||
+    cache <= kCacheOffset ||
+    !has_type(location, read, cache - kCacheOffset, kAnimationMetadataType) ||
+    !read_pointer(read, cache, 8, charts) ||
+    !read_field(read, cache, 0x10, count) ||
+    count <= *hat_index ||
+    !read_field(read, cache, 0x14, capacity) ||
+    capacity < count ||
+    capacity > 65536 ||
+    !read_pointer(read, charts, *hat_index * sizeof(uintptr_t), chart) ||
+    !has_type(location, read, chart, kGimmickChartType) ||
+    !read_field(read, chart, 0x60, index) ||
+    index != *hat_index
+  ) {
+    return 0;
+  }
+  return chart;
+}
+
+std::optional<RangeTarget> find_in_chart(const RangeLocation& location, const MemoryReader& read) {
+  const auto chart = find_hat_chart(location, read);
+  uintptr_t states = 0, state = 0, group = 0, events = 0;
+  uint32_t state_count = 0, state_capacity = 0, state_index = 0, condition = 0;
+  uint32_t event_count = 0, event_capacity = 0;
+  // Verify the initial state and its frame event group before following the event array.
+  if (
+    !chart ||
+    !read_field(read, chart, 8, condition) ||
+    condition != kEquipCondition ||
+    !read_field(read, chart, 0x14, state_count) ||
+    !state_count ||
+    !read_field(read, chart, 0x18, state_capacity) ||
+    state_capacity < state_count ||
+    state_capacity > 4096 ||
+    !read_pointer(read, chart, 0x28, states) ||
+    !read_pointer(read, states, 0, state) ||
+    !read_field(read, state, 0, state_index) ||
+    state_index != 0 ||
+    !read_field(read, state, 4, condition) ||
+    condition != kEquipCondition ||
+    !read_pointer(read, state, 8, group) ||
+    !read_field(read, group, 8, condition) ||
+    condition != kEquipCondition ||
+    !read_pointer(read, group, 0x20, events) ||
+    !read_field(read, group, 0x28, event_count) ||
+    !event_count ||
+    !read_field(read, group, 0x2C, event_capacity) ||
+    event_capacity < event_count ||
+    event_capacity > 4096
+  ) {
+    return {};
+  }
+
+  std::optional<RangeTarget> found;
+  for (uint32_t i = 0; i < event_count; ++i) {
+    uintptr_t object = 0, vtable = 0;
+    if (
+      !read_pointer(read, events, i * 0x10 + 8, object) ||
+      !read_pointer(read, object, 0, vtable) ||
+      !in_image(location, vtable, sizeof(uintptr_t))
+    ) {
+      return {};
+    }
+    if (
+      vtable == location.data_vtable && !read_finder(read, chart, object, 0xC1, {23, 24}, found)
+    ) {
+      return {};
+    }
+  }
+  uintptr_t current_events = 0;
+  uint32_t current_count = 0;
+  return read_pointer(read, group, 0x20, current_events) &&
+      current_events == events &&
+      read_field(read, group, 0x28, current_count) &&
+      current_count == event_count
+        ? found
+        : std::nullopt;
+}
+
+std::optional<RangeTarget> find_once(const RangeLocation& location, const MemoryReader& read) {
+  if (!type_matches(location, read, location.data_vtable, kDataType)) {
+    return {};
+  }
+  return location.chart.game_data_slot
+    ? find_in_chart(location, read)
+    : find_in_pool(location, read);
+}
 } // namespace
 
 bool RangeTarget::same_object(const RangeTarget& other) const {
-  return pool == other.pool && object == other.object && keys == other.keys;
+  return owner == other.owner && object == other.object && keys == other.keys;
 }
 
 std::optional<RangeTarget>
@@ -274,7 +467,7 @@ RangeStatus RangeOverride::update(
     return RangeStatus::waiting;
   }
   if (owned_ && !owned_->same_object(*current)) {
-    owned_.reset(); // The pool was reconstructed; never write through an old pointer.
+    owned_.reset(); // The game replaced the descriptor; never write through an old pointer.
   }
   if (owned_ && current->radius != applied_) {
     owned_.reset();

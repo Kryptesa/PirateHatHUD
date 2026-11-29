@@ -1,5 +1,6 @@
 #include "game/range/scan.hpp"
 #include "game/shared/address.hpp"
+#include "game/shared/image_build.hpp"
 #include <array>
 
 namespace phi {
@@ -66,6 +67,33 @@ bool operands(std::span<const uint8_t> code, size_t offset, uintptr_t base) {
 PatternQuery query() {
   return {{pool_type}, {registry, registry_mask}, kRegistryDelta};
 }
+
+detail::RangeLocation chart_location(HMODULE game) {
+  const auto base = reinterpret_cast<uintptr_t>(game);
+  IMAGE_DOS_HEADER dos{};
+  IMAGE_NT_HEADERS64 nt{};
+  if (
+    !detail::read_memory(base, &dos, sizeof(dos)) ||
+    dos.e_magic != IMAGE_DOS_SIGNATURE ||
+    dos.e_lfanew <= 0 ||
+    dos.e_lfanew > 0x1000 ||
+    !detail::read_field(detail::read_memory, base, dos.e_lfanew, nt) ||
+    nt.Signature != IMAGE_NT_SIGNATURE ||
+    nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+    !detail::is_exe_1_0_0_3840(nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage)
+  ) {
+    return {};
+  }
+  // The build fingerprint selects the game data and GimmickInfoManager slots and
+  // the SearchNearLevelGimmick vtable. The sampler verifies their types and contents.
+  return {
+    0,
+    base,
+    nt.OptionalHeader.SizeOfImage,
+    base + 0x5F47058,
+    {base + 0x73F10E8, base + 0x73F2200},
+  };
+}
 } // namespace
 
 PatternMatch scan_treasure_range_code(std::span<const uint8_t> code, uintptr_t base) {
@@ -73,6 +101,10 @@ PatternMatch scan_treasure_range_code(std::span<const uint8_t> code, uintptr_t b
 }
 
 detail::RangeLocation find_treasure_range_location(HMODULE game) {
+  const auto chart = chart_location(game);
+  if (chart.available()) {
+    return chart;
+  }
   const auto match = find_pattern(game, query(), operands);
   if (match.status != ScanStatus::found || match.image_size < sizeof(uintptr_t)) {
     return {};

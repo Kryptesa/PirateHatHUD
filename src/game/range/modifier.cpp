@@ -75,11 +75,8 @@ void TreasureRange::poll(float radius) {
   if (!impl.scanned && radius > 0) {
     impl.scanned = true;
     impl.location = find_treasure_range_location(GetModuleHandleW(nullptr));
-    if (!impl.location.pool_slot && impl.logger) {
-      impl.logger(
-        LogLevel::warn,
-        "Hat radius unavailable: loader signature missing, ambiguous or invalid"
-      );
+    if (!impl.location.available() && impl.logger) {
+      impl.logger(LogLevel::warn, "Hat radius unavailable: finder location could not be resolved");
     }
   }
   const auto next =

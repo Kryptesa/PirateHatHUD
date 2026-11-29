@@ -73,9 +73,13 @@ in the same task, including any constraints passed to delegated agents.
 - `game/range`: the optional `TreasureRange` modifier is compiled into the existing
   `game_observers` library but has a separate responsibility and lifecycle. It installs
   no hooks and has no dependency on observers, HUD, sound or configuration. App passes
-  a radius value on the owner thread. A unique loader signature resolves the chart
-  pool and descriptor vtable; bounded traversal validates MSVC RTTI, equip condition,
-  treasure kinds and event hashes before changing only the radius float. Two coherent
+  a radius value on the owner thread. Older layouts use a unique loader signature
+  to resolve the descriptor pool and vtable. On EXE 1.0.0.3840, the modifier resolves
+  gimmick key 1001887 through the game's info table, checks the record name
+  `TreasureBox_Finder_Emmisive`, and follows its cached chart to the initial state's
+  frame events. The build fingerprint selects this layout. Both paths require a
+  unique descriptor with matching MSVC RTTI, equip condition, treasure kinds and
+  event hashes before changing the radius float. Two coherent
   samples and a guarded compare/exchange reject changed identities and values. It
   captures the native value and restores it on zero or stop only while it still owns
   the same descriptor/value. Other mod changes are left intact. Observer hooks remain

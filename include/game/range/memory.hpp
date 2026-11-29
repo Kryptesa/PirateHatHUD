@@ -5,15 +5,25 @@
 #include <optional>
 
 namespace phi::detail {
+struct RangeChartLocation {
+  uintptr_t game_data_slot = 0;
+  uintptr_t gimmick_info_slot = 0;
+};
+
 struct RangeLocation {
   uintptr_t pool_slot = 0;
   uintptr_t image_base = 0;
   size_t image_size = 0;
   uintptr_t data_vtable = 0;
+  RangeChartLocation chart{};
+
+  bool available() const {
+    return pool_slot || (chart.game_data_slot && chart.gimmick_info_slot);
+  }
 };
 
 struct RangeTarget {
-  uintptr_t pool = 0;
+  uintptr_t owner = 0;
   uintptr_t object = 0;
   uintptr_t keys = 0;
   float radius = 0;

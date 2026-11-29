@@ -17,6 +17,9 @@
   } while (false)
 
 namespace {
+constexpr uint16_t kFixtureChartIndex = 6;
+constexpr uintptr_t kFixtureGimmickEntry = 0x210000 + kFixtureChartIndex * 0x30;
+
 struct Fixture {
   phi::detail::RangeLocation location{0x100100, 0x100000, 0x10000, 0x101000};
   std::map<uintptr_t, uint8_t> memory;
@@ -114,6 +117,60 @@ struct Fixture {
     descriptor(0x500000, 0x600000, 15, true);
     descriptor(0x500080, 0x600100, 5, false);
   }
+
+  void use_chart() {
+    location.pool_slot = 0;
+    location.chart = {0x100108, 0x100110};
+    type(0x107000, 0x108000, 0x109000, ".?AVGimmickInfoManager@pa@@");
+    type(0x10A000, 0x10B000, 0x10C000, ".?AVAnimationMetaData@pa@@");
+    type(0x10D000, 0x10E000, 0x10F000, ".?AVGimmickChart@pa@@");
+
+    put(0x100110, uintptr_t{0x200000});
+    put(0x200000, uintptr_t{0x107000});
+    put(0x200018, uintptr_t{0x210000});
+    put(0x200020, uint32_t{10});
+    put(0x200048, uint32_t{1});
+    put(0x20004C, uint32_t{2});
+    put(0x200058, uintptr_t{0x230000});
+    put(0x200060, uintptr_t{0x240000});
+    put(0x230000, uint32_t{2});
+    put(0x230008, std::array<uint32_t, 2>{1001888, 0});
+    put(0x230010, std::array<uint32_t, 2>{1001887, 1});
+    put(0x240008, uintptr_t{0x250000});
+    put(0x250004, uint32_t{1001887});
+    put(0x250008, kFixtureChartIndex);
+    put(kFixtureGimmickEntry, uint32_t{1001887});
+    put(kFixtureGimmickEntry + 8, uintptr_t{0x220000});
+    put_bytes(0x220018, "TreasureBox_Finder_Emmisive", sizeof("TreasureBox_Finder_Emmisive"));
+
+    put(0x100108, uintptr_t{0x300000});
+    put(0x300020, uintptr_t{0x310180});
+    put(0x310000, uintptr_t{0x10A000});
+    put(0x310188, uintptr_t{0x320000});
+    put(0x310190, uint32_t{10});
+    put(0x310194, uint32_t{10});
+    put(0x320000 + kFixtureChartIndex * sizeof(uintptr_t), uintptr_t{0x330000});
+    put(0x330000, uintptr_t{0x10D000});
+    put(0x330008, uint32_t{0x52029BCF});
+    put(0x330014, uint32_t{21});
+    put(0x330018, uint32_t{24});
+    put(0x330028, uintptr_t{0x340000});
+    put(0x330060, kFixtureChartIndex);
+    put(0x340000, uintptr_t{0x350000});
+    put(0x350000, uint32_t{0});
+    put(0x350004, uint32_t{0x52029BCF});
+    put(0x350008, uintptr_t{0x360000});
+    put(0x360008, uint32_t{0x52029BCF});
+    put(0x360020, uintptr_t{0x370000});
+    put(0x360028, uint32_t{2});
+    put(0x36002C, uint32_t{2});
+    put(0x370008, uintptr_t{0x500080});
+    put(0x370018, uintptr_t{0x500000});
+    put(0x50004C, uint8_t{0xC1});
+    put(0x5000CC, uint8_t{0xC1});
+    put(0x600000, std::array<uint32_t, 2>{23, 24});
+    put(0x600100, std::array<uint32_t, 2>{21, 22});
+  }
 };
 
 std::vector<uint8_t> loader() {
@@ -153,6 +210,61 @@ std::vector<uint8_t> loader() {
 
 int main() {
   using namespace phi::detail;
+  Fixture chart;
+  chart.use_chart();
+  RangeOverride chart_override;
+  CHECK(
+    chart_override.update(chart.location, chart.reader(), chart.exchange(), 30) ==
+    RangeStatus::applied
+  );
+  CHECK(chart.radius() == 30 && chart.radius(0x500080) == 5 && chart_override.original() == 15);
+  CHECK(
+    chart_override.update(chart.location, chart.reader(), chart.exchange(), 40.5f) ==
+    RangeStatus::applied
+  );
+  CHECK(chart.radius() == 40.5f && chart.radius(0x500080) == 5);
+  CHECK(
+    chart_override.restore(chart.location, chart.reader(), chart.exchange()) ==
+    RangeStatus::disabled
+  );
+  CHECK(chart.radius() == 15 && chart.writes == 3);
+  for (const auto& [address, value] : std::array<std::pair<uintptr_t, uint32_t>, 7>{
+         {{kFixtureGimmickEntry, 1001888},
+           {0x230000, 32},
+           {0x250004, 1001888},
+           {0x310190, kFixtureChartIndex},
+           {0x330008, 0},
+           {0x360028, 4097},
+           {0x600000, 18}}
+       }) {
+    auto invalid = chart;
+    invalid.put(address, value);
+    CHECK(!find_range_target(invalid.location, invalid.reader()));
+  }
+  auto legacy_command = chart;
+  legacy_command.put(0x50004C, uint8_t{0xC0});
+  CHECK(!find_range_target(legacy_command.location, legacy_command.reader()));
+  auto duplicate_finder = chart;
+  duplicate_finder.descriptor(0x500080, 0x600100, 5, true);
+  duplicate_finder.put(0x5000CC, uint8_t{0xC1});
+  duplicate_finder.put(0x600100, std::array<uint32_t, 2>{23, 24});
+  CHECK(!find_range_target(duplicate_finder.location, duplicate_finder.reader()));
+
+  auto no_chart = chart;
+  const auto chart_slot = 0x320000 + kFixtureChartIndex * sizeof(uintptr_t);
+  no_chart.put(chart_slot, uintptr_t{0});
+  CHECK(
+    chart_override.update(no_chart.location, no_chart.reader(), no_chart.exchange(), 30) ==
+    RangeStatus::waiting
+  );
+  CHECK(no_chart.writes == chart.writes);
+  no_chart.put(chart_slot, uintptr_t{0x330000});
+  CHECK(
+    chart_override.update(no_chart.location, no_chart.reader(), no_chart.exchange(), 30) ==
+    RangeStatus::applied
+  );
+  CHECK(no_chart.radius() == 30);
+
   Fixture fixture;
   auto target = find_range_target(fixture.location, fixture.reader());
   CHECK(target && target->object == 0x500000 && target->radius == 15);
@@ -331,6 +443,28 @@ int main() {
   code = loader();
   code[0xAC] = 9; // Misaligned vtable operand.
   CHECK(phi::scan_treasure_range_code(code, 0x100000).status == phi::ScanStatus::no_match);
+
+  alignas(IMAGE_NT_HEADERS64) std::array<uint8_t, 4096> image{};
+  IMAGE_DOS_HEADER dos{};
+  dos.e_magic = IMAGE_DOS_SIGNATURE;
+  dos.e_lfanew = 0x80;
+  std::memcpy(image.data(), &dos, sizeof(dos));
+  IMAGE_NT_HEADERS64 nt{};
+  nt.Signature = IMAGE_NT_SIGNATURE;
+  nt.FileHeader.TimeDateStamp = 0x6B07E5E9;
+  nt.OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+  nt.OptionalHeader.SizeOfImage = 0x13D05000;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  const auto module = reinterpret_cast<HMODULE>(image.data());
+  const auto image_base = reinterpret_cast<uintptr_t>(module);
+  const auto location = phi::find_treasure_range_location(module);
+  CHECK(location.available() && !location.pool_slot && location.image_base == image_base);
+  CHECK(location.chart.game_data_slot == image_base + 0x73F10E8);
+  CHECK(location.chart.gimmick_info_slot == image_base + 0x73F2200);
+  CHECK(location.data_vtable == image_base + 0x5F47058);
+  ++nt.FileHeader.TimeDateStamp;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  CHECK(!phi::find_treasure_range_location(module).available());
 
   // Real guarded writes refuse wrong expected values and read-only memory.
   auto* page =
