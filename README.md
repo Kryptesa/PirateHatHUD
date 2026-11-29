@@ -5,13 +5,13 @@ a chest icon appears on screen and a short sound plays when detection becomes ac
 The icon hides while the minimap is off or a menu is open,
 and returns after a short delay when you get back to the game.
 
-**Current version: 1.2.7** · Windows x64 · DirectX 12
+**Current version: 1.2.8** · Windows x64 · DirectX 12
 
 ## Installation
 
 With [CDUMM](https://github.com/faisalkindi/CrimsonDesert-UltimateModsManager) or
 [Definitive Mod Manager (DMM)](https://www.nexusmods.com/crimsondesert/mods/633), drag
-`PirateHatHUD-1.2.7.zip` into the manager, enable the mod on the ASI page, and make
+`PirateHatHUD-1.2.8.zip` into the manager, enable the mod on the ASI page, and make
 sure the ASI loader is enabled. Restart the game.
 
 If you use another ASI loader, put `PirateHatHUD.asi` and `PirateHatHUD.ini` together
@@ -236,7 +236,7 @@ Version 1.2.5 restores the treasure icon and sound on **2.05.00** (**1.0.0.3663*
 Version 1.2.6 detects the known minimap, menu and audio settings layouts at runtime.
 The log records each selected layout at info level.
 Version 1.2.7 restores the treasure icon and sound on **2.06.00** (**1.0.0.3840**).
-The optional hat radius override is unavailable on that executable.
+Version 1.2.8 restores the optional hat radius override on that executable.
 The executable file version can differ from the public patch number.
 
 SDR, scRGB and HDR10 output are supported. If the icon looks wrong in HDR10, try
@@ -255,7 +255,7 @@ SDK, the C++ CMake tools, and Git. From PowerShell:
 ```
 
 This builds Release, runs the architecture checks and tests, and creates
-`dist/PirateHatHUD-1.2.7.zip`. The unpacked mod is in
+`dist/PirateHatHUD-1.2.8.zip`. The unpacked mod is in
 `build/ninja/Release/PirateHatHUD/`. For Debug, add `-Configuration Debug`.
 Dependencies are downloaded on the first build; existing sources in `build/_deps/`
 are reused when available.

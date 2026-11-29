@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.8 - 2026-11-29
+
 - Restored the optional Pirate King Hat detection radius override on Crimson
   Desert 2.06.00 (game EXE 1.0.0.3840).
 
