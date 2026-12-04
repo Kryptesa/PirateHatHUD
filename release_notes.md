@@ -1,13 +1,15 @@
-# Pirate Hat HUD 1.2.8
+# Pirate Hat HUD 1.2.9
 
 ## Fixed
 
-- Restored the optional Pirate King Hat detection radius on Crimson Desert
-  2.06.00 (game EXE 1.0.0.3840).
+- Restored the treasure icon and notification sound on Crimson Desert 2.06.01
+  (game EXE 1.0.0.3850).
+- Updated the optional Pirate King Hat detection radius override for the same
+  game executable.
 
 ## Updating
 
-Close the game and back up PirateHatHUD.ini. Import PirateHatHUD-1.2.8.zip into
+Close the game and back up PirateHatHUD.ini. Import PirateHatHUD-1.2.9.zip into
 CDUMM or DMM, enable the mod and ASI loader, then restart the game.
 
 To use a custom radius, set `enabled=1` in the `[treasure]` section before
@@ -18,8 +20,8 @@ launching the game. Once enabled, saved edits to `radius` apply during gameplay.
 The Release build, architecture and formatting checks, all 31 CTest checks, and
 all 25 research-tool tests passed.
 
-On Steam EXE 1.0.0.3840, the mod found the hat's finder and applied radii of 30,
-40.5 and 40 during the same session. The player confirmed the 40 m setting worked
-in game, and the stock radius of 15 was restored during the test. The test used
-2560×1440 HDR10. F10, menu and minimap gating, and sound controls were not
-retested in this session.
+The player confirmed the fix in game on Steam EXE 1.0.0.3850 at 2560×1440 HDR10.
+The log recorded treasure activation and successful menu and minimap discovery.
+The optional radius override passed regression tests and executable discovery
+checks. Applying a custom radius, force-show, hotkeys and sound controls still
+need a dedicated in-game check on this executable.
