@@ -79,20 +79,21 @@ detail::RangeLocation chart_location(HMODULE game) {
     dos.e_lfanew > 0x1000 ||
     !detail::read_field(detail::read_memory, base, dos.e_lfanew, nt) ||
     nt.Signature != IMAGE_NT_SIGNATURE ||
-    nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
-    !detail::is_exe_1_0_0_3840(nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage)
+    nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC
   ) {
     return {};
   }
   // The build fingerprint selects the game data and GimmickInfoManager slots and
   // the SearchNearLevelGimmick vtable. The sampler verifies their types and contents.
-  return {
-    0,
-    base,
-    nt.OptionalHeader.SizeOfImage,
-    base + 0x5F47058,
-    {base + 0x73F10E8, base + 0x73F2200},
-  };
+  const auto timestamp = nt.FileHeader.TimeDateStamp;
+  const auto image_size = nt.OptionalHeader.SizeOfImage;
+  if (detail::is_exe_1_0_0_3840(timestamp, image_size)) {
+    return {0, base, image_size, base + 0x5F47058, {base + 0x73F10E8, base + 0x73F2200}};
+  }
+  if (detail::is_exe_1_0_0_3850(timestamp, image_size)) {
+    return {0, base, image_size, base + 0x5F46FC8, {base + 0x73F1068, base + 0x73F2180}};
+  }
+  return {};
 }
 } // namespace
 

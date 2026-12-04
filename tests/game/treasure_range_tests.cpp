@@ -462,6 +462,20 @@ int main() {
   CHECK(location.chart.game_data_slot == image_base + 0x73F10E8);
   CHECK(location.chart.gimmick_info_slot == image_base + 0x73F2200);
   CHECK(location.data_vtable == image_base + 0x5F47058);
+
+  nt.FileHeader.TimeDateStamp = 0x6B0D18E9;
+  nt.OptionalHeader.SizeOfImage = 0x142F3000;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  const auto hotfix = phi::find_treasure_range_location(module);
+  CHECK(hotfix.available() && !hotfix.pool_slot && hotfix.image_base == image_base);
+  CHECK(hotfix.chart.game_data_slot == image_base + 0x73F1068);
+  CHECK(hotfix.chart.gimmick_info_slot == image_base + 0x73F2180);
+  CHECK(hotfix.data_vtable == image_base + 0x5F46FC8);
+
+  ++nt.OptionalHeader.SizeOfImage;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  CHECK(!phi::find_treasure_range_location(module).available());
+  --nt.OptionalHeader.SizeOfImage;
   ++nt.FileHeader.TimeDateStamp;
   std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
   CHECK(!phi::find_treasure_range_location(module).available());

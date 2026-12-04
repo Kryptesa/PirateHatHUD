@@ -7,7 +7,7 @@ namespace phi::detail {
 
 TreasureDescriptorLayout
 treasure_descriptor_layout(std::uint32_t timestamp, std::uint32_t image_size) {
-  if (is_exe_1_0_0_3840(timestamp, image_size)) {
+  if (is_exe_1_0_0_3840(timestamp, image_size) || is_exe_1_0_0_3850(timestamp, image_size)) {
     return {0x200, 0xC1};
   }
   if (is_exe_1_0_0_3576(timestamp, image_size)) {
