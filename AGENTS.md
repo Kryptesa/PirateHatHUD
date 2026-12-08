@@ -1,5 +1,10 @@
 # Repository Guidelines
 
+## Project language
+
+Use English for all project documentation, commit messages, release notes, and GitHub communication,
+including issues, pull request titles and descriptions, reviews, and comments.
+
 ## Project Structure & Module Organization
 
 PirateHatHUD is a Windows x64 C++23 ASI mod for Crimson Desert. `src/main.cpp` is the DLL entry point; `src/app.cpp` composes modules and manages lifecycle. `src/game/` groups observation internals under `treasure/`, `minimap/`, `menu/`, `audio/` and `shared/`; these sources and `src/pattern_scan.cpp` form the `game_observers` static library. Public observer headers stay directly under `include/game/`. `include/core/signal.hpp` provides typed subscriptions. `src/features/treasure_indicator.cpp` forms the indicator policy library; `src/overlay.cpp` renders a HUD snapshot through DirectX 12. Configuration, hotkeys and logging live in `src/platform/`. Headers and instruction patterns live in `include/`; architecture contracts are documented in `docs/architecture.md`. `tests/` groups tests by `core`, `game`, `features`, `platform`, `render`, `app` and `tooling`; `tests/CMakeLists.txt` registers them with CTest. `assets/icon.png` is embedded as the default HUD image; `config.ini` supplies runtime defaults packaged as `PirateHatHUD.ini` for CDUMM. `cmake/Format.cmake` manages formatting. Build outputs and fetched dependencies belong in `build/`.
