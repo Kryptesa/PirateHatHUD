@@ -1,16 +1,19 @@
-# Pirate Hat HUD 1.2.9
+# Pirate Hat HUD 1.2.10
 
 ## Fixed
 
-- Restored the treasure icon and notification sound on Crimson Desert 2.06.01
-  (game EXE 1.0.0.3850).
-- Updated the optional Pirate King Hat detection radius override for the same
-  game executable.
+- On Crimson Desert 2.06.01 (Steam EXE 1.0.0.3850), the Pirate King Hat could
+  keep its default detection radius even with the override enabled. The mod now
+  applies the configured radius once it identifies the hat's treasure finder.
+- With the override enabled, the mod checks `[treasure] radius` once per second
+  during gameplay, including saves that preserve the INI's size and modification time.
+  An empty or invalid value keeps the last valid radius.
 
 ## Updating
 
-Close the game and back up PirateHatHUD.ini. Import PirateHatHUD-1.2.9.zip into
-CDUMM or DMM, enable the mod and ASI loader, then restart the game.
+Close the game and back up `PirateHatHUD.ini`. In CDUMM or DMM, enable the
+existing mod before importing `PirateHatHUD-1.2.10.zip`. Check that the mod and
+ASI loader are enabled, then restart the game.
 
 To use a custom radius, set `enabled=1` in the `[treasure]` section before
 launching the game. Once enabled, saved edits to `radius` apply during gameplay.
@@ -20,8 +23,7 @@ launching the game. Once enabled, saved edits to `radius` apply during gameplay.
 The Release build, architecture and formatting checks, all 31 CTest checks, and
 all 25 research-tool tests passed.
 
-The player confirmed the fix in game on Steam EXE 1.0.0.3850 at 2560×1440 HDR10.
-The log recorded treasure activation and successful menu and minimap discovery.
-The optional radius override passed regression tests and executable discovery
-checks. Applying a custom radius, force-show, hotkeys and sound controls still
-need a dedicated in-game check on this executable.
+In a manual run of the fix on Steam EXE 1.0.0.3850, the mod applied the startup
+setting of 50 m. After the INI was saved during play, it applied 15 m. The game
+log confirmed both writes. The run did not measure the distance to the treasure
+or separately exercise the icon, sound, or hotkeys.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.2.10 - 2026-12-08
+
+- Fixed a case where the Pirate King Hat kept its default detection radius despite
+  a valid `[treasure] radius` setting on Crimson Desert 2.06.01 (Steam EXE 1.0.0.3850).
+- With the override enabled, the mod now picks up radius edits during gameplay even
+  when the editor preserves both the INI's file size and its modification time.
+
 ## 1.2.9 - 2026-12-05
 
 - Restored the treasure icon and notification sound on Crimson Desert 2.06.01
