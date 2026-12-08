@@ -74,5 +74,9 @@ jobs:
           $version = $env:RELEASE_TAG.Substring(1)
           $archive = "dist/PirateHatHUD-$version.zip"
           if (-not (Test-Path -LiteralPath $archive)) { throw 'Release archive missing.' }
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the packaged commit.' }
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "Prepared release ZIP $env:RELEASE_TAG $commit PirateHatHUD-$version.zip sha256:$digest"
           gh release create $env:RELEASE_TAG $archive --verify-tag --draft --title "Pirate Hat HUD $version" --notes-file release_notes.md
           if ($LASTEXITCODE -ne 0) { throw 'Draft creation or upload failed. Inspect Releases before retrying.' }

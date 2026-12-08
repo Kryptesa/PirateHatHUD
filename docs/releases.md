@@ -3,6 +3,9 @@
 Run the **Prepare release** GitHub Actions workflow manually to build a release
 draft. Review and publish the draft from the Releases page.
 
+The [PirateHatHUD release skill](../.agents/skills/piratehathud-release/SKILL.md)
+prepares the version on `main`, runs the workflow, and leaves the verified ZIP in a draft.
+
 ## One-time setup
 
 Push `.github/workflows/prepare-release.yml` and its supporting files to the
