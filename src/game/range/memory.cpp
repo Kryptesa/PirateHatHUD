@@ -15,6 +15,7 @@ constexpr uint32_t kHatGimmickKey = 1001887;
 constexpr char kHatGimmickName[] = "TreasureBox_Finder_Emmisive";
 constexpr std::string_view kGimmickInfoManagerType = ".?AVGimmickInfoManager@pa@@";
 constexpr std::string_view kAnimationMetadataType = ".?AVAnimationMetaData@pa@@";
+constexpr std::string_view kResourceLoaderType = ".?AVResourceLoader@pa@@";
 constexpr std::string_view kGimmickChartType = ".?AVGimmickChart@pa@@";
 constexpr std::string_view kDataType = ".?AVGimmickEventHandlerData_SearchNearLevelGimmick@pa@@";
 constexpr std::string_view kPoolType =
@@ -268,9 +269,29 @@ std::optional<uint16_t> hat_chart_index(const RangeLocation& location, const Mem
   return index;
 }
 
-uintptr_t find_hat_chart(const RangeLocation& location, const MemoryReader& read) {
-  // The chart cache is embedded at AnimationMetaData + 0x180.
+bool has_chart_cache_owner(
+  const RangeLocation& location,
+  const MemoryReader& read,
+  uintptr_t game_data,
+  uintptr_t cache
+) {
   constexpr size_t kCacheOffset = 0x180;
+  if (
+    cache > kCacheOffset && has_type(location, read, cache - kCacheOffset, kAnimationMetadataType)
+  ) {
+    return true;
+  }
+  // On 1.0.0.3850 the cache can also be identified by the ResourceLoader
+  // shared with the GameData that references it.
+  uintptr_t cache_loader = 0, game_loader = 0;
+  return location.chart.allow_resource_loader_owner &&
+    read_pointer(read, cache, 0, cache_loader) &&
+    read_pointer(read, game_data, 0x30, game_loader) &&
+    cache_loader == game_loader &&
+    has_type(location, read, cache_loader, kResourceLoaderType);
+}
+
+uintptr_t find_hat_chart(const RangeLocation& location, const MemoryReader& read) {
   const auto hat_index = hat_chart_index(location, read);
   uintptr_t game_data = 0, cache = 0, charts = 0, chart = 0;
   uint32_t count = 0, capacity = 0;
@@ -279,8 +300,7 @@ uintptr_t find_hat_chart(const RangeLocation& location, const MemoryReader& read
     !hat_index ||
     !read_pointer(read, location.chart.game_data_slot, 0, game_data) ||
     !read_pointer(read, game_data, 0x20, cache) ||
-    cache <= kCacheOffset ||
-    !has_type(location, read, cache - kCacheOffset, kAnimationMetadataType) ||
+    !has_chart_cache_owner(location, read, game_data, cache) ||
     !read_pointer(read, cache, 8, charts) ||
     !read_field(read, cache, 0x10, count) ||
     count <= *hat_index ||

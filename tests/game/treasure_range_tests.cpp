@@ -228,6 +228,47 @@ int main() {
     RangeStatus::disabled
   );
   CHECK(chart.radius() == 15 && chart.writes == 3);
+
+  Fixture hotfix_chart;
+  hotfix_chart.use_chart();
+  hotfix_chart.put(0x310000, uintptr_t{0}); // No AnimationMetaData owner at cache - 0x180.
+  constexpr uintptr_t resource_loader = 0x380000;
+  constexpr uintptr_t resource_loader_vtable = 0x101100;
+  hotfix_chart.type(resource_loader_vtable, 0x102100, 0x103100, ".?AVResourceLoader@pa@@");
+  hotfix_chart.put(resource_loader, resource_loader_vtable);
+  hotfix_chart.put(0x300030, resource_loader);
+  hotfix_chart.put(0x310180, resource_loader);
+  CHECK(!find_range_target(hotfix_chart.location, hotfix_chart.reader()));
+
+  hotfix_chart.location.chart.allow_resource_loader_owner = true;
+  auto different_loader = hotfix_chart;
+  different_loader.put(0x310180, resource_loader + 0x100);
+  different_loader.put(resource_loader + 0x100, resource_loader_vtable);
+  CHECK(!find_range_target(different_loader.location, different_loader.reader()));
+  auto unrelated_type = hotfix_chart;
+  unrelated_type.put(resource_loader, hotfix_chart.location.data_vtable);
+  CHECK(!find_range_target(unrelated_type.location, unrelated_type.reader()));
+
+  RangeOverride hotfix_override;
+  CHECK(
+    hotfix_override
+      .update(hotfix_chart.location, hotfix_chart.reader(), hotfix_chart.exchange(), 30) ==
+    RangeStatus::applied
+  );
+  CHECK(hotfix_chart.radius() == 30 && hotfix_chart.radius(0x500080) == 5);
+  CHECK(
+    hotfix_override
+      .update(hotfix_chart.location, hotfix_chart.reader(), hotfix_chart.exchange(), 30.5f) ==
+    RangeStatus::applied
+  );
+  CHECK(hotfix_chart.radius() == 30.5f);
+  CHECK(
+    hotfix_override
+      .restore(hotfix_chart.location, hotfix_chart.reader(), hotfix_chart.exchange()) ==
+    RangeStatus::disabled
+  );
+  CHECK(hotfix_chart.radius() == 15 && hotfix_chart.writes == 3);
+
   for (const auto& [address, value] : std::array<std::pair<uintptr_t, uint32_t>, 7>{
          {{kFixtureGimmickEntry, 1001888},
            {0x230000, 32},
@@ -461,6 +502,7 @@ int main() {
   CHECK(location.available() && !location.pool_slot && location.image_base == image_base);
   CHECK(location.chart.game_data_slot == image_base + 0x73F10E8);
   CHECK(location.chart.gimmick_info_slot == image_base + 0x73F2200);
+  CHECK(!location.chart.allow_resource_loader_owner);
   CHECK(location.data_vtable == image_base + 0x5F47058);
 
   nt.FileHeader.TimeDateStamp = 0x6B0D18E9;
@@ -470,6 +512,7 @@ int main() {
   CHECK(hotfix.available() && !hotfix.pool_slot && hotfix.image_base == image_base);
   CHECK(hotfix.chart.game_data_slot == image_base + 0x73F1068);
   CHECK(hotfix.chart.gimmick_info_slot == image_base + 0x73F2180);
+  CHECK(hotfix.chart.allow_resource_loader_owner);
   CHECK(hotfix.data_vtable == image_base + 0x5F46FC8);
 
   ++nt.OptionalHeader.SizeOfImage;

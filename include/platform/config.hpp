@@ -58,8 +58,5 @@ private:
   std::wstring path_;
   float radius_;
   std::chrono::steady_clock::time_point next_check_{};
-  std::filesystem::file_time_type modified_{};
-  uintmax_t size_ = 0;
-  bool observed_ = false;
 };
 } // namespace phi

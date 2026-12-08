@@ -199,23 +199,10 @@ float TreasureRadiusConfig::poll(std::chrono::steady_clock::time_point now) {
     return radius_;
   }
   next_check_ = now + std::chrono::seconds(1);
-  std::error_code error;
-  const auto modified = std::filesystem::last_write_time(path_, error);
-  if (error) {
-    return radius_;
+  // A save can change the radius while preserving the INI's size and write time.
+  if (const auto radius = read_treasure_radius(path_)) {
+    radius_ = *radius;
   }
-  const auto size = std::filesystem::file_size(path_, error);
-  if (error || (observed_ && modified == modified_ && size == size_)) {
-    return radius_;
-  }
-  const auto parsed = read_treasure_radius(path_);
-  if (!parsed) {
-    return radius_; // Keep the last valid radius during incomplete saves or invalid edits.
-  }
-  radius_ = *parsed;
-  modified_ = modified;
-  size_ = size;
-  observed_ = true;
   return radius_;
 }
 } // namespace phi

@@ -77,7 +77,10 @@ in the same task, including any constraints passed to delegated agents.
   to resolve the descriptor pool and vtable. On EXE 1.0.0.3840 and 1.0.0.3850, the modifier
   resolves gimmick key 1001887 through the game's info table, checks the record name
   `TreasureBox_Finder_Emmisive`, and follows its cached chart to the initial state's
-  frame events. The build fingerprint selects this layout. Both paths require a
+  frame events. The build fingerprint selects this layout. The chart cache is
+  validated through its enclosing `AnimationMetaData` RTTI. On 1.0.0.3850 it can
+  also be validated through the typed `ResourceLoader` shared with game data.
+  Both paths require a
   unique descriptor with matching MSVC RTTI, equip condition, treasure kinds and
   event hashes before changing the radius float. Two coherent
   samples and a guarded compare/exchange reject changed identities and values. It
@@ -92,9 +95,10 @@ in the same task, including any constraints passed to delegated agents.
 - `platform`: INI configuration, Windows hotkeys, file logging and asynchronous WAV
   playback through `platform/sound`.
   The radius enable state is read at startup only. App constructs `TreasureRadiusConfig`
-  and polls the modifier only for startup-enabled sessions. The watcher reloads only
-  the radius once per second and retains its last valid value during missing, partial
-  or invalid saves. Disabled sessions never scan for or write a radius and never watch
+  and polls the modifier only for startup-enabled sessions. The watcher reads the
+  current radius once per second even when an edit preserves INI size and write time.
+  It retains its last valid value during missing, partial or invalid saves.
+  Disabled sessions never scan for or write a radius and never watch
   its configuration. Zero remains an internal restoration sentinel, not an INI radius.
   F9 controls presentation; it does not change the perk radius. F10
   and exception cleanup ask the modifier to restore before observer/graphics shutdown.

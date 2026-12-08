@@ -317,14 +317,20 @@ int main() {
   TreasureRadiusConfig live_radius(ini.wstring(), 15);
   save_volume("[treasure]\nenabled=1\nradius=30.5\n");
   CHECK(live_radius.poll(now) == 30.5f);
-  // Enabled is a startup setting: the watcher ignores changes to it.
-  save_volume("[treasure]\nenabled=0\nradius=40.5\n");
+  // Enabled is a startup setting. An editor may preserve both INI metadata fields.
+  const auto radius_stamp = std::filesystem::last_write_time(ini);
+  const auto radius_size = std::filesystem::file_size(ini);
+  std::ofstream(ini) << "[treasure]\nenabled=0\nradius=40.5\n";
+  std::filesystem::last_write_time(ini, radius_stamp);
+  CHECK(std::filesystem::last_write_time(ini) == radius_stamp);
+  CHECK(std::filesystem::file_size(ini) == radius_size);
   CHECK(live_radius.poll(now + std::chrono::milliseconds(500)) == 30.5f);
   CHECK(live_radius.poll(now + std::chrono::seconds(1)) == 40.5f);
   unsigned radius_second = 2;
   for (const auto* invalid :
     {"",
       "[treasure]\n",
+      "[treasure]\nradius=\n",
       "[treasure]\nradius=0\n",
       "[treasure]\nradius=nan\n",
       "[treasure]\nradius=1001\n",
