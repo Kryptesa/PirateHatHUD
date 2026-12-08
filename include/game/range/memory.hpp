@@ -8,6 +8,7 @@ namespace phi::detail {
 struct RangeChartLocation {
   uintptr_t game_data_slot = 0;
   uintptr_t gimmick_info_slot = 0;
+  bool allow_resource_loader_owner = false;
 };
 
 struct RangeLocation {

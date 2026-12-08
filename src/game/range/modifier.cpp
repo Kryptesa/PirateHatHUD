@@ -68,6 +68,11 @@ void TreasureRange::poll(float radius) {
     return;
   }
   impl.next_check = now + std::chrono::seconds(1);
+  if (changed && impl.logger) {
+    char message[64]{};
+    std::snprintf(message, sizeof(message), "Hat radius requested: %.9g m", radius);
+    impl.logger(LogLevel::debug, message);
+  }
   impl.requested = radius;
   if (!impl.scanned && radius == 0) {
     return;

@@ -91,7 +91,17 @@ detail::RangeLocation chart_location(HMODULE game) {
     return {0, base, image_size, base + 0x5F47058, {base + 0x73F10E8, base + 0x73F2200}};
   }
   if (detail::is_exe_1_0_0_3850(timestamp, image_size)) {
-    return {0, base, image_size, base + 0x5F46FC8, {base + 0x73F1068, base + 0x73F2180}};
+    return {
+      0,
+      base,
+      image_size,
+      base + 0x5F46FC8,
+      {
+        .game_data_slot = base + 0x73F1068,
+        .gimmick_info_slot = base + 0x73F2180,
+        .allow_resource_loader_owner = true,
+      },
+    };
   }
   return {};
 }
