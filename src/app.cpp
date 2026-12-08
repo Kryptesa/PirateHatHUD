@@ -286,27 +286,49 @@ public:
       log(LogLevel::warn, "Embedded or custom treasure WAV invalid; sound unavailable");
     }
 
+    connect_observers();
+    start_subsystems(config);
+    log(LogLevel::debug, "Startup: polling loop begin");
+
+    while (poll_once(config, treasure_radius, sound_volume)) {
+      // Keep menu visibility sampling responsive without busy-waiting. Windows may
+      // round this timeout up according to the system timer resolution.
+      Sleep(5);
+    }
+  }
+
+private:
+  void connect_observers() {
     subscription_ = observer_.subscribe([this](const TreasureStateChanged& event) {
-      treasure_state_ = event.current;
-      indicator_.set_treasure_state(event.current);
+      on_treasure_state(event.current);
     });
-
     minimap_subscription_ = minimap_.subscribe([this](const MinimapStateChanged& event) {
-      minimap_state_ = event.current;
-      indicator_.set_minimap_state(event.current);
+      on_minimap_state(event.current);
     });
+    menu_subscription_ =
+      menu_.subscribe([this](const MenuStateChanged& event) { on_menu_state(event.current); });
 
-    menu_subscription_ = menu_.subscribe([this](const MenuStateChanged& event) {
-      menu_state_ = event.current;
-      indicator_.set_menu_state(event.current);
-    });
+    on_menu_state(menu_.state());
+    on_minimap_state(minimap_.state());
+    on_treasure_state(observer_.state());
+  }
 
-    menu_state_ = menu_.state();
-    minimap_state_ = minimap_.state();
-    treasure_state_ = observer_.state();
-    indicator_.set_menu_state(menu_.state());
-    indicator_.set_minimap_state(minimap_.state());
-    indicator_.set_treasure_state(observer_.state());
+  void on_treasure_state(TreasureState state) {
+    treasure_state_ = state;
+    indicator_.set_treasure_state(state);
+  }
+
+  void on_minimap_state(MinimapState state) {
+    minimap_state_ = state;
+    indicator_.set_minimap_state(state);
+  }
+
+  void on_menu_state(MenuState state) {
+    menu_state_ = state;
+    indicator_.set_menu_state(state);
+  }
+
+  void start_subsystems(const Config& config) {
     if (config.show_icon) {
       set_overlay_hud(indicator_.hud_state());
       logger_configured_ = true;
@@ -362,65 +384,67 @@ public:
           : "Startup: audio volume observer unavailable"
       );
     }
+  }
 
-    log(LogLevel::debug, "Startup: polling loop begin");
+  bool poll_once(
+    const Config& config,
+    std::optional<TreasureRadiusConfig>& treasure_radius,
+    SoundVolumeConfig& sound_volume
+  ) {
+    if (treasure_radius) {
+      treasure_range_.poll(treasure_radius->poll());
+    }
+    observer_.poll();
+    minimap_.poll();
+    menu_.poll();
+    if (config.sound_enabled) {
+      audio_volume_.poll();
+    }
+    indicator_.update();
 
-    for (;;) {
-      if (treasure_radius) {
-        treasure_range_.poll(treasure_radius->poll());
-      }
-      observer_.poll();
-      minimap_.poll();
-      menu_.poll();
-      if (config.sound_enabled) {
-        audio_volume_.poll();
-      }
-      indicator_.update();
+    const auto actions = poll_hotkeys(config.toggle_hotkey, config.unload_hotkey);
 
-      const auto actions = poll_hotkeys(config.toggle_hotkey, config.unload_hotkey);
+    if (actions.toggle) {
+      indicator_.toggle();
+      enabled_ = !enabled_;
+      log(LogLevel::info, enabled_ ? "Mod enabled by hotkey" : "Mod disabled by hotkey");
+    }
 
-      if (actions.toggle) {
-        indicator_.toggle();
-        enabled_ = !enabled_;
-        log(LogLevel::info, enabled_ ? "Mod enabled by hotkey" : "Mod disabled by hotkey");
-      }
+    if (config.show_icon) {
+      set_overlay_hud(indicator_.hud_state());
+    }
 
-      if (config.show_icon) {
-        set_overlay_hud(indicator_.hud_state());
-      }
+    if (actions.unload) {
+      log(LogLevel::info, "Stop requested by hotkey");
+      return false;
+    }
 
-      if (actions.unload) {
-        log(LogLevel::info, "Stop requested by hotkey");
-        break;
-      }
+    update_sound(sound_volume);
+    return true;
+  }
 
-      const bool sound_allowed = enabled_ &&
-        minimap_state_ == MinimapState::visible &&
-        menu_state_ == MenuState::closed &&
-        game_is_foreground();
+  void update_sound(SoundVolumeConfig& sound_volume) {
+    const bool sound_allowed = enabled_ &&
+      minimap_state_ == MinimapState::visible &&
+      menu_state_ == MenuState::closed &&
+      game_is_foreground();
 
-      const auto volume = audio_volume_.state();
-      const auto volume_percent = sound_volume.poll();
-      const float gain = volume.known
-        ? static_cast<float>(volume.master_percent * volume.effects_percent) /
-          10000.0f *
-          (volume_percent / 100.0f)
-        : 0.0f;
-      if (!sound_allowed || gain == 0.0f) {
-        sound_.stop();
-      }
+    const auto volume = audio_volume_.state();
+    const auto volume_percent = sound_volume.poll();
+    const float gain = volume.known
+      ? static_cast<float>(volume.master_percent * volume.effects_percent) /
+        10000.0f *
+        (volume_percent / 100.0f)
+      : 0.0f;
+    if (!sound_allowed || gain == 0.0f) {
+      sound_.stop();
+    }
 
-      if (sound_policy_.update(treasure_state_, sound_allowed) && gain > 0.0f) {
-        sound_.play(gain);
-      }
-
-      // Keep menu visibility sampling responsive without busy-waiting. Windows may
-      // round this timeout up according to the system timer resolution.
-      Sleep(5);
+    if (sound_policy_.update(treasure_state_, sound_allowed) && gain > 0.0f) {
+      sound_.play(gain);
     }
   }
 
-private:
   void finish() noexcept {
     if (finished_) {
       return;

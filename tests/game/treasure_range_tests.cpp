@@ -1,4 +1,4 @@
-#include "game/range/memory.hpp"
+#include "game/range/override.hpp"
 #include "game/range/scan.hpp"
 #include <Windows.h>
 #include <array>
@@ -344,14 +344,19 @@ int main() {
   target = find_range_target(broken.location, broken.reader());
   CHECK(target && target->object == 0x700000);
 
-  // A changed second sample rejects torn chart data before writing.
+  // A changed second pool sample must be rejected before attempting a write.
   unsigned reads = 0;
-  CHECK(!find_range_target(fixture.location, [&](auto a, auto d, auto n) {
-    if (a == fixture.location.pool_slot && ++reads == 3) {
+  const auto changing_pool = [&](auto address, auto destination, auto size) {
+    if (address == fixture.location.pool_slot && ++reads == 3) {
       fixture.put(0x500070, 16.0f);
     }
-    return fixture.read(a, d, n);
-  }));
+    return fixture.read(address, destination, size);
+  };
+  RangeOverride torn;
+  CHECK(
+    torn.update(fixture.location, changing_pool, fixture.exchange(), 30) == RangeStatus::waiting
+  );
+  CHECK(fixture.writes == 0 && fixture.radius() == 16);
   fixture.put(0x500070, 15.0f);
 
   RangeOverride override;

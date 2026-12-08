@@ -1,5 +1,6 @@
 #include "game/treasure/memory.hpp"
 #include "game/treasure/patterns.hpp"
+#include "game/shared/hat_descriptor.hpp"
 #include "game/shared/image_build.hpp"
 #include <windows.h>
 
@@ -33,13 +34,27 @@ bool is_hat_treasure_source(std::uintptr_t frame, TreasureDescriptorLayout layou
     if (!descriptor || descriptor > UINTPTR_MAX - 0x80) {
       return false;
     }
-    return *reinterpret_cast<volatile const std::uint32_t*>(descriptor + 0x40) == 0x52029BCF &&
-      *reinterpret_cast<volatile const std::uint8_t*>(descriptor + 0x4C) == layout.command &&
-      *reinterpret_cast<volatile const std::uint8_t*>(descriptor + 0x4E) == 2 &&
-      *reinterpret_cast<volatile const std::uint8_t*>(descriptor + 0x58) == 1 &&
-      *reinterpret_cast<volatile const std::uint32_t*>(descriptor + 0x74) == 0x9B28835C &&
-      *reinterpret_cast<volatile const std::uint32_t*>(descriptor + 0x78) == 0xCC908146 &&
-      *reinterpret_cast<volatile const std::uint8_t*>(descriptor + 0x7C) == 1;
+    return *reinterpret_cast<volatile const std::uint32_t*>(
+             descriptor + hat_descriptor::kEquipConditionOffset
+           ) == hat_descriptor::kEquipCondition &&
+      *reinterpret_cast<volatile const std::uint8_t*>(
+        descriptor + hat_descriptor::kCommandOffset
+      ) == layout.command &&
+      *reinterpret_cast<volatile const std::uint8_t*>(
+        descriptor + hat_descriptor::kCategoryOffset
+      ) == hat_descriptor::kCategory &&
+      *reinterpret_cast<volatile const std::uint8_t*>(
+        descriptor + hat_descriptor::kEquipRequirementOffset
+      ) == hat_descriptor::kEquipRequirement &&
+      *reinterpret_cast<volatile const std::uint32_t*>(
+        descriptor + hat_descriptor::kEnterEventOffset
+      ) == hat_descriptor::kEnterEvent &&
+      *reinterpret_cast<volatile const std::uint32_t*>(
+        descriptor + hat_descriptor::kExitEventOffset
+      ) == hat_descriptor::kExitEvent &&
+      *reinterpret_cast<volatile const std::uint8_t*>(
+        descriptor + hat_descriptor::kDropConditionOffset
+      ) == hat_descriptor::kDropCondition;
   } __except (EXCEPTION_EXECUTE_HANDLER) {
     return false;
   }

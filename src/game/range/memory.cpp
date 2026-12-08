@@ -1,16 +1,13 @@
 #include "game/range/memory.hpp"
-#include <Windows.h>
+#include "game/shared/hat_descriptor.hpp"
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <string_view>
 
 namespace phi::detail {
 namespace {
-constexpr size_t kRadiusOffset = 0x70;
 constexpr size_t kObjectSize = 0x80;
-constexpr uint32_t kEquipCondition = 0x52029BCF;
 constexpr uint32_t kHatGimmickKey = 1001887;
 constexpr char kHatGimmickName[] = "TreasureBox_Finder_Emmisive";
 constexpr std::string_view kGimmickInfoManagerType = ".?AVGimmickInfoManager@pa@@";
@@ -111,31 +108,31 @@ bool read_finder(
   uintptr_t keys = 0;
   float radius = 0;
   if (
-    !read_field(read, object, 0x40, condition) ||
-    !read_field(read, object, 0x4C, command) ||
-    !read_field(read, object, 0x4E, category) ||
-    !read_field(read, object, 0x58, equipped) ||
+    !read_field(read, object, hat_descriptor::kEquipConditionOffset, condition) ||
+    !read_field(read, object, hat_descriptor::kCommandOffset, command) ||
+    !read_field(read, object, hat_descriptor::kCategoryOffset, category) ||
+    !read_field(read, object, hat_descriptor::kEquipRequirementOffset, equipped) ||
     !read_field(read, object, 0x60, keys) ||
     !read_field(read, object, 0x68, count) ||
     !read_field(read, object, 0x6C, capacity) ||
     !read_field(read, object, kRadiusOffset, radius) ||
-    !read_field(read, object, 0x74, detect) ||
-    !read_field(read, object, 0x78, exit) ||
-    !read_field(read, object, 0x7C, drop_condition)
+    !read_field(read, object, hat_descriptor::kEnterEventOffset, detect) ||
+    !read_field(read, object, hat_descriptor::kExitEventOffset, exit) ||
+    !read_field(read, object, hat_descriptor::kDropConditionOffset, drop_condition)
   ) {
     return false;
   }
   if (
     command != expected_command ||
-    category != 2 ||
-    equipped != 1 ||
-    condition != kEquipCondition ||
+    category != hat_descriptor::kCategory ||
+    equipped != hat_descriptor::kEquipRequirement ||
+    condition != hat_descriptor::kEquipCondition ||
     count != 2 ||
     capacity < count ||
     capacity > 4096 ||
-    drop_condition != 1 ||
-    detect != 0x9B28835C ||
-    exit != 0xCC908146
+    drop_condition != hat_descriptor::kDropCondition ||
+    detect != hat_descriptor::kEnterEvent ||
+    exit != hat_descriptor::kExitEvent
   ) {
     return true;
   }
@@ -326,7 +323,7 @@ std::optional<RangeTarget> find_in_chart(const RangeLocation& location, const Me
   if (
     !chart ||
     !read_field(read, chart, 8, condition) ||
-    condition != kEquipCondition ||
+    condition != hat_descriptor::kEquipCondition ||
     !read_field(read, chart, 0x14, state_count) ||
     !state_count ||
     !read_field(read, chart, 0x18, state_capacity) ||
@@ -337,10 +334,10 @@ std::optional<RangeTarget> find_in_chart(const RangeLocation& location, const Me
     !read_field(read, state, 0, state_index) ||
     state_index != 0 ||
     !read_field(read, state, 4, condition) ||
-    condition != kEquipCondition ||
+    condition != hat_descriptor::kEquipCondition ||
     !read_pointer(read, state, 8, group) ||
     !read_field(read, group, 8, condition) ||
-    condition != kEquipCondition ||
+    condition != hat_descriptor::kEquipCondition ||
     !read_pointer(read, group, 0x20, events) ||
     !read_field(read, group, 0x28, event_count) ||
     !event_count ||
@@ -401,113 +398,5 @@ find_range_target(const RangeLocation& location, const MemoryReader& read) {
   return first && second && first->same_object(*second) && first->radius == second->radius
     ? second
     : std::nullopt;
-}
-
-bool exchange_range_float(uintptr_t address, float expected, float desired) noexcept {
-  if (!address || address % alignof(LONG) || sizeof(float) > UINTPTR_MAX - address) {
-    return false;
-  }
-  MEMORY_BASIC_INFORMATION region{};
-  if (
-    !VirtualQuery(reinterpret_cast<const void*>(address), &region, sizeof(region)) ||
-    region.State != MEM_COMMIT ||
-    (region.Protect & (PAGE_GUARD | PAGE_NOACCESS)) ||
-    (region.Protect & 0xFF) != PAGE_READWRITE
-  ) {
-    return false;
-  }
-  const auto base = reinterpret_cast<uintptr_t>(region.BaseAddress);
-  if (
-    address < base ||
-    address - base > region.RegionSize ||
-    sizeof(float) > region.RegionSize - (address - base)
-  ) {
-    return false;
-  }
-  __try {
-    return InterlockedCompareExchange(
-             reinterpret_cast<volatile LONG*>(address),
-             std::bit_cast<LONG>(desired),
-             std::bit_cast<LONG>(expected)
-           ) == std::bit_cast<LONG>(expected);
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
-    return false;
-  }
-}
-
-RangeStatus RangeOverride::restore(
-  const RangeLocation& location,
-  const MemoryReader& read,
-  const FloatExchange& exchange
-) {
-  if (!owned_) {
-    return RangeStatus::disabled;
-  }
-  const auto current = find_range_target(location, read);
-  if (!current) {
-    return RangeStatus::waiting;
-  }
-  if (!owned_->same_object(*current) || current->radius != applied_) {
-    owned_.reset();
-    return RangeStatus::conflict;
-  }
-  if (!exchange || !exchange(current->object + kRadiusOffset, applied_, owned_->radius)) {
-    return RangeStatus::write_failed;
-  }
-  owned_.reset();
-  return RangeStatus::disabled;
-}
-
-RangeStatus RangeOverride::update(
-  const RangeLocation& location,
-  const MemoryReader& read,
-  const FloatExchange& exchange,
-  float requested
-) {
-  if (
-    !std::isfinite(requested) ||
-    requested < 0 ||
-    requested > 1000 ||
-    (requested > 0 && requested < 1)
-  ) {
-    return RangeStatus::conflict;
-  }
-  if (requested != requested_) {
-    requested_ = requested;
-    blocked_ = false;
-  }
-  if (requested == 0) {
-    return restore(location, read, exchange);
-  }
-  if (blocked_) {
-    return RangeStatus::conflict;
-  }
-  const auto current = find_range_target(location, read);
-  if (!current) {
-    return RangeStatus::waiting;
-  }
-  if (owned_ && !owned_->same_object(*current)) {
-    owned_.reset(); // The game replaced the descriptor; never write through an old pointer.
-  }
-  if (owned_ && current->radius != applied_) {
-    owned_.reset();
-    blocked_ = true;
-    return RangeStatus::conflict;
-  }
-  if (owned_ && applied_ == requested) {
-    return RangeStatus::applied;
-  }
-  if (!exchange || !exchange(current->object + kRadiusOffset, current->radius, requested)) {
-    return RangeStatus::write_failed;
-  }
-  if (!owned_) {
-    owned_ = current;
-  }
-  applied_ = requested;
-  return RangeStatus::applied;
-}
-
-float RangeOverride::original() const {
-  return owned_ ? owned_->radius : 0;
 }
 } // namespace phi::detail
