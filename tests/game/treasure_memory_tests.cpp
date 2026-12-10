@@ -19,10 +19,12 @@ int main() {
   const auto moved = detail::treasure_descriptor_layout(0x6AED2E85, 0x13CC4000);
   const auto current = detail::treasure_descriptor_layout(0x6B07E5E9, 0x13D05000);
   const auto hotfix = detail::treasure_descriptor_layout(0x6B0D18E9, 0x142F3000);
+  const auto patch207 = detail::treasure_descriptor_layout(0x6B196C20, 0x13BA7000);
   CHECK(original.stack_offset == 0x1F0 && original.command == 0xC0);
   CHECK(moved.stack_offset == 0x200 && moved.command == 0xC0);
   CHECK(current.stack_offset == 0x200 && current.command == 0xC1);
   CHECK(hotfix.stack_offset == 0x200 && hotfix.command == 0xC1);
+  CHECK(patch207.stack_offset == 0x200 && patch207.command == 0xBF);
   const auto unmatched = detail::treasure_descriptor_layout(0x6B07E5E9, 0x13D05001);
   CHECK(unmatched.stack_offset == 0x1F0 && unmatched.command == 0xC0);
   CHECK(detail::treasure_descriptor_layout(0, 0).stack_offset == 0x1F0);
@@ -30,6 +32,8 @@ int main() {
   CHECK(detail::treasure_descriptor_layout(0x6AED2E84, 0x13CC4000).stack_offset == 0x1F0);
   CHECK(detail::treasure_descriptor_layout(0x6B0D18E9, 0x142F3001).stack_offset == 0x1F0);
   CHECK(detail::treasure_descriptor_layout(0x6B0D18E8, 0x142F3000).stack_offset == 0x1F0);
+  CHECK(detail::treasure_descriptor_layout(0x6B196C20, 0x13BA7001).stack_offset == 0x1F0);
+  CHECK(detail::treasure_descriptor_layout(0x6B196C21, 0x13BA7000).stack_offset == 0x1F0);
   std::array<std::uint8_t, 0x80> descriptor{};
   auto write_descriptor = [&](std::size_t offset, auto value) {
     std::memcpy(descriptor.data() + offset, &value, sizeof(value));
@@ -45,7 +49,7 @@ int main() {
   std::array<std::uint8_t, 0x210> frame{};
   const auto frame_address = reinterpret_cast<std::uintptr_t>(frame.data());
   auto source = reinterpret_cast<std::uintptr_t>(descriptor.data());
-  for (const auto layout : {original, moved, current, hotfix}) {
+  for (const auto layout : {original, moved, current, hotfix, patch207}) {
     frame.fill(0);
     descriptor[0x4C] = layout.command;
     std::memcpy(frame.data() + layout.stack_offset, &source, sizeof(source));

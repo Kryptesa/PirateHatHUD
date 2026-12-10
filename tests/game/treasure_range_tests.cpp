@@ -269,6 +269,54 @@ int main() {
   );
   CHECK(hotfix_chart.radius() == 15 && hotfix_chart.writes == 3);
 
+  Fixture patch207_chart;
+  patch207_chart.use_chart();
+  auto& patch207_layout = patch207_chart.location.chart;
+  patch207_layout.allow_resource_loader_owner = true;
+  patch207_layout.manager_index_offset = 0x58;
+  patch207_layout.finder_command = 0xBF;
+  patch207_layout.manager_vtable = 0x107000;
+  patch207_layout.resource_loader_vtable = resource_loader_vtable;
+  patch207_layout.chart_vtable = 0x10D000;
+  for (const auto vtable : {0x101000, 0x107000, 0x10D000}) {
+    patch207_chart.put(vtable - 8, uintptr_t{0}); // No MSVC RTTI on the target build.
+  }
+  patch207_chart.put(resource_loader, resource_loader_vtable);
+  patch207_chart.put(0x300030, resource_loader);
+  patch207_chart.put(0x310180, resource_loader);
+  patch207_chart.put(0x200058, uint32_t{1});
+  patch207_chart.put(0x20005C, uint32_t{2});
+  patch207_chart.put(0x200068, uintptr_t{0x230000});
+  patch207_chart.put(0x200070, uintptr_t{0x240000});
+  patch207_chart.put(0x50004C, uint8_t{0xBF});
+
+  RangeOverride patch207_override;
+  CHECK(
+    patch207_override
+      .update(patch207_chart.location, patch207_chart.reader(), patch207_chart.exchange(), 50) ==
+    RangeStatus::applied
+  );
+  CHECK(patch207_chart.radius() == 50 && patch207_override.original() == 15);
+  CHECK(
+    patch207_override
+      .restore(patch207_chart.location, patch207_chart.reader(), patch207_chart.exchange()) ==
+    RangeStatus::disabled
+  );
+  CHECK(patch207_chart.radius() == 15 && patch207_chart.writes == 2);
+
+  for (const auto field :
+    std::array<uintptr_t, 5>{0x200000, resource_loader, 0x330000, 0x500000, 0x200068}) {
+    auto invalid = patch207_chart;
+    invalid.put(field, uintptr_t{0x104000});
+    CHECK(!find_range_target(invalid.location, invalid.reader()));
+  }
+  auto ambiguous207 = patch207_chart;
+  ambiguous207.put(0x5000CC, uint8_t{0xBF});
+  ambiguous207.put(0x5000C0, uint32_t{0x52029BCF});
+  ambiguous207.put(0x5000FC, uint8_t{1});
+  ambiguous207.put(0x600100, std::array<uint32_t, 2>{23, 24});
+  CHECK(!find_range_target(ambiguous207.location, ambiguous207.reader()));
+
   for (const auto& [address, value] : std::array<std::pair<uintptr_t, uint32_t>, 7>{
          {{kFixtureGimmickEntry, 1001888},
            {0x230000, 32},
@@ -514,6 +562,20 @@ int main() {
   CHECK(hotfix.chart.gimmick_info_slot == image_base + 0x73F2180);
   CHECK(hotfix.chart.allow_resource_loader_owner);
   CHECK(hotfix.data_vtable == image_base + 0x5F46FC8);
+
+  nt.FileHeader.TimeDateStamp = 0x6B196C20;
+  nt.OptionalHeader.SizeOfImage = 0x13BA7000;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  const auto patch207 = phi::find_treasure_range_location(module);
+  CHECK(patch207.available() && !patch207.pool_slot && patch207.image_base == image_base);
+  CHECK(patch207.chart.game_data_slot == image_base + 0x70A6888);
+  CHECK(patch207.chart.gimmick_info_slot == image_base + 0x70A70D8);
+  CHECK(patch207.chart.allow_resource_loader_owner);
+  CHECK(patch207.chart.manager_index_offset == 0x58 && patch207.chart.finder_command == 0xBF);
+  CHECK(patch207.chart.manager_vtable == image_base + 0x5DB7B08);
+  CHECK(patch207.chart.resource_loader_vtable == image_base + 0x5D0C848);
+  CHECK(patch207.chart.chart_vtable == image_base + 0x5F08418);
+  CHECK(patch207.data_vtable == image_base + 0x5F48930);
 
   ++nt.OptionalHeader.SizeOfImage;
   std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
