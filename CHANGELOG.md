@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.2.11 - 2026-12-10
+
+- Updated Pirate King Hat treasure alerts and the optional detection radius
+  override for Crimson Desert 2.07.00 (Steam EXE 1.0.0.3999).
+
 ## 1.2.10 - 2026-12-08
 
 - Fixed a case where the Pirate King Hat kept its default detection radius despite
