@@ -74,15 +74,17 @@ in the same task, including any constraints passed to delegated agents.
   `game_observers` library but has a separate responsibility and lifecycle. It installs
   no hooks and has no dependency on observers, HUD, sound or configuration. App passes
   a radius value on the owner thread. Older layouts use a unique loader signature
-  to resolve the descriptor pool and vtable. On EXE 1.0.0.3840 and 1.0.0.3850, the modifier
+  to resolve the descriptor pool and vtable. On EXE 1.0.0.3840, 1.0.0.3850 and 1.0.0.3999, the modifier
   resolves gimmick key 1001887 through the game's info table, checks the record name
   `TreasureBox_Finder_Emmisive`, and follows its cached chart to the initial state's
   frame events. The build fingerprint selects this layout. The chart cache is
   validated through its enclosing `AnimationMetaData` RTTI. On 1.0.0.3850 it can
   also be validated through the typed `ResourceLoader` shared with game data.
-  Both paths require a
-  unique descriptor with matching MSVC RTTI, equip condition, treasure kinds and
-  event hashes before changing the radius float. Two coherent
+  EXE 1.0.0.3999 moves the public-key index table to manager +0x58 and uses exact
+  vtable identities for the manager, shared loader, chart and finder because these
+  objects lack usable MSVC RTTI. The timestamp and image size select those RVAs.
+  Both paths require a unique descriptor with the expected type, equip condition,
+  treasure kinds and event hashes before changing the radius float. Two coherent
   samples and a guarded compare/exchange reject changed identities and values. It
   captures the native value and restores it on zero or stop only while it still owns
   the same descriptor/value. Other mod changes are left intact. Observer hooks remain
@@ -250,11 +252,11 @@ one also shares the equip condition, so event hashes or equip requirement alone
 cannot identify the hat. Rejected or unreadable descriptors leave the last hat
 capture intact. The equip requirement is descriptor identity, not an independent
 live equipment sample; equipment gating still relies on the game's hat handler.
-The saved argument is RBP+200 for EXE 1.0.0.3576, 1.0.0.3840 and 1.0.0.3850,
+The saved argument is RBP+200 for EXE 1.0.0.3576, 1.0.0.3840, 1.0.0.3850 and 1.0.0.3999,
 and RBP+1F0 for EXE 1.0.0.3663 and the original layout. Event dispatch
 can overwrite the register holding that argument before the first enter instruction.
-The hat descriptor uses command C1 on EXE 1.0.0.3840 and 1.0.0.3850 and C0 on
-the remaining builds. On EXE 1.0.0.3840, another finder shares the hat's command,
+The hat descriptor uses command BF on EXE 1.0.0.3999, C1 on EXE 1.0.0.3840 and
+1.0.0.3850, and C0 on the remaining builds. On EXE 1.0.0.3840, another finder shares the hat's command,
 equip condition and both event hashes. The drop condition distinguishes it.
 Compiled checks with the hat on/off and after equipment changes remain required.
 
