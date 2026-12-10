@@ -54,6 +54,15 @@ endforeach()
 file(WRITE "${TEST_ROOT}/render_to_minimap/include/game/minimap_observer.hpp" "#pragma once\n")
 check_case(render_to_minimap include/render/bad.hpp "#include \"game/minimap_observer.hpp\"\n" "forbidden include")
 
+file(WRITE "${TEST_ROOT}/app_diagnostics/include/app/diagnostics.hpp"
+  "#pragma once\n#include \"platform/logger.hpp\"\n")
+file(WRITE "${TEST_ROOT}/app_diagnostics/include/platform/logger.hpp" "#pragma once\n")
+check_case(app_diagnostics src/app/diagnostics.cpp
+  "#include \"app/diagnostics.hpp\"\n" "PASS")
+file(WRITE "${TEST_ROOT}/render_to_app/include/app/diagnostics.hpp" "#pragma once\n")
+check_case(render_to_app src/render/bad.cpp
+  "#include \"app/diagnostics.hpp\"\n" "forbidden include")
+
 message(STATUS "Architecture checker regression tests passed")
 
 check_case(observer_to_modifier src/game/treasure/observer.cpp

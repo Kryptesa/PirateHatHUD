@@ -120,7 +120,8 @@ in the same task, including any constraints passed to delegated agents.
   Registrations and atom IDs are released on focus loss and during application
   cleanup on that same thread, including exceptional exits.
 - `app`: composition, polling and exception-safe shutdown. `main.cpp` starts the worker
-  and unloads only when the application explicitly permits it.
+  and unloads only when the application explicitly permits it. Startup and loaded-module
+  diagnostics live in `src/app/diagnostics.cpp` with an internal header under `include/app/`.
 
 ## Renderer internals
 
