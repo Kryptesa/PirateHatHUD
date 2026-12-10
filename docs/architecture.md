@@ -90,6 +90,11 @@ in the same task, including any constraints passed to delegated agents.
   the same descriptor/value. Other mod changes are left intact. Observer hooks remain
   capture-only; observers cannot include the modifier's headers, and the modifier
   cannot include observer headers or SafetyHook. The checker enforces these includes.
+  `range/memory` locates and rechecks the target with two samples. `range/override`
+  owns the guarded write and tracks the original and applied values for restoration.
+  `shared/hat_descriptor.hpp` defines the common field offsets and expected values.
+  The treasure hooks read those fields directly under SEH. Range discovery separately
+  validates the descriptor type, owner, array, and treasure kinds.
 - `treasure_indicator`: presentation policy for this mod, producing a `HudState`.
 - `features/treasure_sound`: notification policy using observer state values and a
   steady-clock cooldown, independent of HUD visibility and return delay.

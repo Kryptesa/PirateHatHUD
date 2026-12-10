@@ -77,7 +77,7 @@ next game launch. **Live** means saved edits apply without restarting.
 | `sound.cooldown_ms` | `1000` | Minimum interval between notifications: 0-60000 ms. | Restart |
 | `sound.volume_percent` | `100` | Additional volume after game master/effects scaling: 0-100 percent. Zero mutes; 50 halves amplitude. | Live, about 1 second |
 | `treasure.enabled` | `0` | Optional hat range override: `0` off, `1` on. When off at startup, no radius lookup, write or settings polling occurs. | Restart |
-| `treasure.radius` | `15` | Hat detection radius: 1-1000 meters; decimals allowed. For example, 30 doubles the stock range. | Live, about 2 seconds, if enabled at startup |
+| `treasure.radius` | `15` | Hat detection radius: 1-1000 meters; decimals allowed. For example, 30 doubles the stock range. | Live, about 1 second, if enabled at startup |
 | `hotkeys.toggle` | `F9` | Toggle the icon and sound. Any key or combination described below; empty disables. Does not change hat range. | Restart |
 | `hotkeys.unload` | `F10` | Stop the mod until the next launch and restore its radius override. Any key or combination described below; empty disables. | Restart |
 | `logging.level` | `info` | Log detail: trace, debug, info, warn, error, off. State transitions and detailed diagnostics require debug or trace. | Restart |

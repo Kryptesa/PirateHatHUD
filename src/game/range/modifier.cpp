@@ -1,4 +1,5 @@
 #include "game/treasure_range.hpp"
+#include "game/range/override.hpp"
 #include "game/range/scan.hpp"
 #include <chrono>
 #include <cstdio>

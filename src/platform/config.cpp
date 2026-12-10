@@ -9,6 +9,27 @@
 namespace phi {
 
 namespace {
+std::optional<int> read_sound_volume(const std::wstring& path) {
+  wchar_t value[32]{};
+  const auto length =
+    GetPrivateProfileStringW(L"sound", L"volume_percent", L"", value, 32, path.c_str());
+  wchar_t* end = nullptr;
+  errno = 0;
+  const auto parsed = std::wcstol(value, &end, 10);
+  if (
+    length == 0 ||
+    length >= 31 ||
+    end == value ||
+    *end ||
+    errno == ERANGE ||
+    parsed < 0 ||
+    parsed > 100
+  ) {
+    return {};
+  }
+  return static_cast<int>(parsed);
+}
+
 std::optional<float> read_treasure_radius(const std::wstring& path) {
   wchar_t value[64]{};
   const auto length =
@@ -165,25 +186,12 @@ int SoundVolumeConfig::poll(std::chrono::steady_clock::time_point now) {
     return volume_;
   }
 
-  wchar_t value[32]{};
-  const auto length =
-    GetPrivateProfileStringW(L"sound", L"volume_percent", L"", value, 32, path_.c_str());
-  wchar_t* end = nullptr;
-  errno = 0;
-  const auto parsed = std::wcstol(value, &end, 10);
-  if (
-    length == 0 ||
-    length >= 31 ||
-    end == value ||
-    *end ||
-    errno == ERANGE ||
-    parsed < 0 ||
-    parsed > 100
-  ) {
+  const auto volume = read_sound_volume(path_);
+  if (!volume) {
     // Retry on the next check: editors may temporarily truncate or replace the file.
     return volume_;
   }
-  volume_ = static_cast<int>(parsed);
+  volume_ = *volume;
   modified_ = modified;
   size_ = size;
   observed_ = true;

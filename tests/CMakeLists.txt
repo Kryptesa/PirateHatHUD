@@ -124,18 +124,25 @@ add_test(NAME hotkey_tests COMMAND hotkey_tests)
 
 add_executable(logger_tests
   platform/logger_tests.cpp
-  "${PROJECT_SOURCE_DIR}/src/platform/logger.cpp"
-  "${PROJECT_SOURCE_DIR}/src/platform/hotkey_binding.cpp"
-  "${PROJECT_SOURCE_DIR}/src/platform/config.cpp")
+  "${PROJECT_SOURCE_DIR}/src/platform/logger.cpp")
 target_include_directories(logger_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(logger_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 add_test(NAME logger_tests COMMAND logger_tests)
+
+add_executable(config_tests
+  platform/config_tests.cpp
+  "${PROJECT_SOURCE_DIR}/src/platform/config.cpp"
+  "${PROJECT_SOURCE_DIR}/src/platform/hotkey_binding.cpp")
+target_include_directories(config_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(config_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_test(NAME config_tests COMMAND config_tests)
 
 set_tests_properties(
   wave_pcm_tests
   sound_tests
   hotkey_tests
   logger_tests
+  config_tests
   PROPERTIES LABELS platform)
 
 # Render
