@@ -5,7 +5,7 @@ if(NOT DEFINED PROJECT_ROOT)
 endif()
 
 function(phi_module path result)
-  if(path MATCHES "^(include|src)/(core|game|features|render|platform)/")
+  if(path MATCHES "^(include|src)/(app|core|game|features|render|platform)/")
     set(module "${CMAKE_MATCH_2}")
   elseif(path MATCHES "^(include|src)/pattern_scan\\.")
     set(module scanner)

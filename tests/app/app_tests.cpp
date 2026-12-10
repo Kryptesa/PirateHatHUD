@@ -27,14 +27,20 @@ namespace {
 struct Scenario {
   std::string fail;
   std::wstring config_path;
+  std::wstring sound_volume_path;
+  std::wstring radius_config_path;
   std::wstring icon_path;
+  std::wstring sound_path;
   bool embedded_icon = false;
   std::vector<std::string> calls;
   std::vector<std::string> messages;
+  std::vector<phi::LogLevel> message_levels;
+  phi::LogLevel log_level = phi::LogLevel::info;
   bool icon_valid = true;
   phi::Signal<phi::MinimapStateChanged>* minimap_signal = nullptr;
   unsigned minimap_subscriber_calls = 0;
   bool hud_visible = false;
+  std::vector<phi::HudState> published_hud;
   phi::MinimapState minimap_state = phi::MinimapState::visible;
   bool force_show = false;
   bool show_icon = true;
@@ -58,8 +64,11 @@ struct Scenario {
   bool overlay_started = false;
   bool observer_started = false;
   bool observer_retained = false;
+  bool menu_started = false;
   bool menu_retained = false;
   phi::MenuState menu_state = phi::MenuState::closed;
+  phi::Signal<phi::MenuStateChanged>* menu_signal = nullptr;
+  unsigned menu_subscriber_calls = 0;
   bool overlay_retained = false;
   bool drained = true;
   bool hooks_disabled = true;
@@ -152,16 +161,18 @@ struct MenuObserver::Impl {
 MenuObserver::MenuObserver(LogCallback) {
   step("menu_construct");
   impl_ = std::make_unique<Impl>();
+  scenario.menu_signal = &impl_->changes;
 }
 
 MenuObserver::~MenuObserver() {
   stop();
+  scenario.menu_signal = nullptr;
 }
 
 bool MenuObserver::start() {
   step("menu_start");
 
-  return false;
+  return scenario.menu_started;
 }
 
 void MenuObserver::poll() {
@@ -185,7 +196,10 @@ MenuState MenuObserver::state() const {
 Subscription MenuObserver::subscribe(std::function<void(const MenuStateChanged&)> callback) {
   step("menu_subscribe");
 
-  return impl_->changes.subscribe(std::move(callback));
+  return impl_->changes.subscribe([callback = std::move(callback)](const auto& event) {
+    ++scenario.menu_subscriber_calls;
+    callback(event);
+  });
 }
 
 struct MinimapObserver::Impl {
@@ -310,15 +324,19 @@ void close_log() {
   }
 }
 
-void log(LogLevel, const char* message) {
+void log(LogLevel level, const char* message) {
   scenario.messages.emplace_back(message);
+  scenario.message_levels.push_back(level);
   step("log");
 }
 
 SoundVolumeConfig::SoundVolumeConfig(std::wstring path, int initial_volume)
   : path_(std::move(path)),
-    volume_(initial_volume) {}
+    volume_(initial_volume) {
+  scenario.sound_volume_path = path_;
+}
 int SoundVolumeConfig::poll(std::chrono::steady_clock::time_point) {
+  step("sound_volume_poll");
   if (!scenario.live_volumes.empty()) {
     volume_ =
       scenario.live_volumes[std::min<size_t>(scenario.polls - 1, scenario.live_volumes.size() - 1)];
@@ -337,6 +355,7 @@ Config read_config(const std::wstring& path) {
   config.sound_volume_percent = scenario.sound_volume_percent;
   config.treasure_range = scenario.treasure_range;
   config.show_delay_ms = 0;
+  config.logging.level = scenario.log_level;
 
   return config;
 }
@@ -344,9 +363,11 @@ Config read_config(const std::wstring& path) {
 TreasureRadiusConfig::TreasureRadiusConfig(std::wstring path, float initial_radius)
   : path_(std::move(path)),
     radius_(initial_radius) {
+  scenario.radius_config_path = path_;
   ++scenario.range_config_constructions;
 }
 float TreasureRadiusConfig::poll(std::chrono::steady_clock::time_point) {
+  step("radius_poll");
   ++scenario.range_config_polls;
   if (!scenario.live_radii.empty()) {
     radius_ = scenario.live_radii[std::min<size_t>(scenario.polls, scenario.live_radii.size() - 1)];
@@ -375,7 +396,8 @@ SoundPlayer::~SoundPlayer() {
   stop();
 }
 
-bool SoundPlayer::prepare(const std::wstring&) {
+bool SoundPlayer::prepare(const std::wstring& path) {
+  scenario.sound_path = path;
   step("sound_prepare");
 
   return scenario.sound_valid;
@@ -410,6 +432,7 @@ bool prepare_overlay_icon(const wchar_t* path) {
 void set_overlay_hud(const HudState& hud) {
   step("hud");
   scenario.hud_visible = hud.visible;
+  scenario.published_hud.push_back(hud);
 }
 
 void set_overlay_log(LogCallback logger) {
@@ -425,29 +448,33 @@ bool start_overlay() {
 OverlayStopResult stop_overlay() noexcept {
   scenario.calls.emplace_back("overlay_stop");
   scenario.cleanup_order_valid &= scenario.log_open && has("observer_stop");
-  const auto minimap_callbacks = scenario.minimap_subscriber_calls;
-
-  if (scenario.minimap_signal) {
+  // All subscriptions must be inactive before graphics shutdown begins.
+  const auto check_unsubscribed = [](auto* signal, const auto& event, const unsigned& calls) {
+    const auto previous = calls;
     try {
-      scenario.minimap_signal->publish({MinimapState::visible, MinimapState::unknown});
+      if (signal) {
+        signal->publish(event);
+      }
     } catch (...) {
       scenario.cleanup_order_valid = false;
     }
-  }
-
-  scenario.cleanup_order_valid &= minimap_callbacks == scenario.minimap_subscriber_calls;
-  const auto callbacks = scenario.subscriber_calls;
-
-  if (scenario.signal) {
-    // A token reset must take effect before graphics shutdown begins.
-    try {
-      scenario.signal->publish({TreasureState::active, TreasureState::unknown});
-    } catch (...) {
-      scenario.cleanup_order_valid = false;
-    }
-  }
-
-  scenario.cleanup_order_valid &= callbacks == scenario.subscriber_calls;
+    scenario.cleanup_order_valid &= calls == previous;
+  };
+  check_unsubscribed(
+    scenario.signal,
+    TreasureStateChanged{TreasureState::active, TreasureState::unknown},
+    scenario.subscriber_calls
+  );
+  check_unsubscribed(
+    scenario.minimap_signal,
+    MinimapStateChanged{MinimapState::visible, MinimapState::unknown},
+    scenario.minimap_subscriber_calls
+  );
+  check_unsubscribed(
+    scenario.menu_signal,
+    MenuStateChanged{MenuState::closed, MenuState::unknown},
+    scenario.menu_subscriber_calls
+  );
 
   return {
     scenario.hooks_disabled,
@@ -467,11 +494,13 @@ int main() {
   const auto config_path = folder / L"PirateHatHUD.ini";
   const auto legacy_path = folder / L"config.ini";
   const auto icon_path = folder / L"PirateHatHUD_treasure.png";
+  const auto sound_path = folder / L"PirateHatHUD_treasure.wav";
 
   if (
     !std::filesystem::exists(config_path) &&
     !std::filesystem::exists(legacy_path) &&
-    !std::filesystem::exists(icon_path)
+    !std::filesystem::exists(icon_path) &&
+    !std::filesystem::exists(sound_path)
   ) {
     struct Fixtures {
       std::vector<std::filesystem::path> paths;
@@ -493,18 +522,29 @@ int main() {
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(scenario.config_path == config_path.wstring());
     CHECK(scenario.embedded_icon);
+    CHECK(scenario.sound_path.empty() && has("sound_prepare"));
 
     fixtures.create(legacy_path);
     scenario = {};
+    scenario.treasure_range.enabled = true;
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(scenario.config_path == legacy_path.wstring());
+    CHECK(scenario.sound_volume_path == legacy_path.wstring());
+    CHECK(scenario.radius_config_path == legacy_path.wstring());
 
     fixtures.create(config_path);
     fixtures.create(icon_path);
+    fixtures.create(sound_path);
     scenario = {};
+    scenario.treasure_range.enabled = true;
+    scenario.sound_valid = false;
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(scenario.config_path == config_path.wstring());
+    CHECK(scenario.sound_volume_path == config_path.wstring());
+    CHECK(scenario.radius_config_path == config_path.wstring());
     CHECK(!scenario.embedded_icon && scenario.icon_path == icon_path.wstring());
+    CHECK(scenario.sound_path == sound_path.wstring());
+    CHECK(before("sound_prepare", "poll") && scenario.hud_visible);
   }
 
   scenario = {};
@@ -528,11 +568,23 @@ int main() {
   }
   CHECK(before("minimap_poll", "hotkeys"));
   CHECK(before("menu_poll", "hotkeys"));
+  CHECK(before("overlay_start", "observer_start"));
+  CHECK(before("observer_start", "minimap_start"));
+  CHECK(before("minimap_start", "menu_start"));
+  CHECK(before("menu_start", "audio_volume_start"));
+  CHECK(before("poll", "minimap_poll"));
+  CHECK(before("minimap_poll", "menu_poll"));
+  CHECK(before("menu_poll", "audio_volume_poll"));
+  CHECK(before("audio_volume_poll", "hotkeys"));
   CHECK(before("hotkeys_stop", "observer_stop"));
   CHECK(before("range_stop", "observer_stop"));
   CHECK(before("menu_stop", "overlay_stop"));
   CHECK(before("minimap_stop", "overlay_stop"));
   CHECK(before("observer_stop", "overlay_stop"));
+  CHECK(before("observer_stop", "minimap_stop"));
+  CHECK(before("minimap_stop", "audio_volume_stop"));
+  CHECK(before("audio_volume_stop", "menu_stop"));
+  CHECK(before("menu_stop", "sound_stop"));
   CHECK(before("overlay_stop", "clear_logger"));
   CHECK(before("clear_logger", "close_log"));
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "observer_stop") == 1);
@@ -540,6 +592,30 @@ int main() {
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "hotkeys_stop") == 1);
   CHECK(!has("sound_play")); // Immediate unload suppresses audio.
   CHECK(before("sound_stop", "overlay_stop"));
+
+  const std::string snapshot_before = "Graphics module snapshot before hook startup";
+  const std::string snapshot_after = "Graphics module snapshot after hook startup";
+  CHECK(std::ranges::find(scenario.messages, snapshot_before) == scenario.messages.end());
+  CHECK(std::ranges::find(scenario.messages, snapshot_after) == scenario.messages.end());
+  scenario = {};
+  scenario.log_level = phi::LogLevel::debug;
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  const auto before_hook = std::ranges::find(scenario.messages, snapshot_before);
+  const auto after_hook = std::ranges::find(scenario.messages, snapshot_after);
+  const auto hook_result =
+    std::ranges::find(scenario.messages, "DX12 hooks unavailable; overlay disabled");
+  CHECK(before_hook < hook_result && hook_result < after_hook);
+  CHECK(after_hook != scenario.messages.end());
+  CHECK(scenario.message_levels[before_hook - scenario.messages.begin()] == phi::LogLevel::debug);
+  CHECK(scenario.message_levels[after_hook - scenario.messages.begin()] == phi::LogLevel::debug);
+
+  scenario = {};
+  scenario.enabled = false;
+  scenario.toggle_polls = {1};
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.polls == 1 && scenario.published_hud.size() == 2);
+  CHECK(!scenario.published_hud.front().visible && scenario.published_hud.back().visible);
+  CHECK(!has("sound_volume_poll") && !has("sound_play"));
 
   scenario = {};
   scenario.enabled = false;
@@ -563,6 +639,7 @@ int main() {
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.applied_radii == std::vector<float>({30, 40, 50}));
   CHECK(scenario.range_config_constructions == 1 && scenario.range_config_polls == 3);
+  CHECK(before("radius_poll", "poll"));
   CHECK(!scenario.hud_visible && !has("sound_play"));
   CHECK(before("range_stop", "observer_stop"));
 
@@ -764,13 +841,24 @@ int main() {
   CHECK(!has("observer_construct"));
   CHECK(has("close_log"));
 
-  for (int source = 0; source < 5; ++source) {
+  scenario = {};
+  scenario.menu_started = true;
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(before("menu_stop", "close_log") && scenario.cleanup_order_valid);
+
+  scenario = {};
+  // The menu start returns false, while its stop result reports that it exposed hook code.
+  scenario.menu_retained = true;
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(before("menu_start", "poll") && before("menu_stop", "close_log"));
+  CHECK(scenario.cleanup_order_valid);
+
+  for (int source = 0; source < 4; ++source) {
     scenario = {};
     scenario.overlay_started = source == 0;
     scenario.observer_started = source == 1;
     scenario.overlay_retained = source == 2;
     scenario.observer_retained = source == 3;
-    scenario.menu_retained = source == 4;
     CHECK(run() == AppExitDisposition::retain_module);
     CHECK(scenario.cleanup_order_valid);
   }

@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "app/diagnostics.hpp"
 #include "features/treasure_indicator.hpp"
 #include "features/treasure_sound.hpp"
 #include "game/treasure_observer.hpp"
@@ -11,12 +12,8 @@
 #include "platform/hotkeys.hpp"
 #include "platform/logger.hpp"
 #include "platform/sound.hpp"
-#include <tlhelp32.h>
 #include <exception>
-#include <initializer_list>
-#include <cstdio>
 #include <string>
-#include <vector>
 #include <optional>
 
 namespace phi {
@@ -25,192 +22,6 @@ namespace {
 struct ExitState {
   bool retain = false;
 };
-
-std::wstring module_path(HMODULE module) {
-  std::wstring path(32768, L'\0');
-  const auto length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
-  if (!length || length >= path.size()) {
-    return {};
-  }
-
-  path.resize(length);
-  return path;
-}
-
-std::string module_name_utf8(HMODULE module) {
-  auto path = module_path(module);
-  if (path.empty()) {
-    return "<unavailable>";
-  }
-  const auto separator = path.find_last_of(L"\\/");
-  if (separator != std::wstring::npos) {
-    path.erase(0, separator + 1);
-  }
-
-  const auto size = WideCharToMultiByte(
-    CP_UTF8,
-    0,
-    path.data(),
-    static_cast<int>(path.size()),
-    nullptr,
-    0,
-    nullptr,
-    nullptr
-  );
-  if (!size) {
-    return "<unavailable>";
-  }
-
-  std::string result(size, '\0');
-  WideCharToMultiByte(
-    CP_UTF8,
-    0,
-    path.data(),
-    static_cast<int>(path.size()),
-    result.data(),
-    size,
-    nullptr,
-    nullptr
-  );
-  return result;
-}
-
-std::string file_version(HMODULE module = nullptr) {
-  const auto path = module_path(module);
-  const auto size = GetFileVersionInfoSizeW(path.c_str(), nullptr);
-  if (!size) {
-    return "<unavailable>";
-  }
-  std::vector<std::uint8_t> bytes(size);
-  if (!GetFileVersionInfoW(path.c_str(), 0, size, bytes.data())) {
-    return "<unavailable>";
-  }
-  VS_FIXEDFILEINFO* info = nullptr;
-  UINT info_size = 0;
-  if (
-    !VerQueryValueW(bytes.data(), L"\\", reinterpret_cast<void**>(&info), &info_size) ||
-    !info ||
-    info_size < sizeof(*info) ||
-    info->dwSignature != 0xFEEF04BD
-  ) {
-    return "<unavailable>";
-  }
-  return std::to_string(HIWORD(info->dwFileVersionMS)) +
-    "." +
-    std::to_string(LOWORD(info->dwFileVersionMS)) +
-    "." +
-    std::to_string(HIWORD(info->dwFileVersionLS)) +
-    "." +
-    std::to_string(LOWORD(info->dwFileVersionLS));
-}
-
-void log_graphics_modules(const char* stage) {
-  // Inspect already loaded modules; never load a DLL to obtain diagnostics.
-  log(LogLevel::debug, stage);
-  const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
-  if (snapshot == INVALID_HANDLE_VALUE) {
-    log(LogLevel::debug, "Graphics module snapshot unavailable");
-    return;
-  }
-  struct CloseSnapshot {
-    HANDLE handle;
-    ~CloseSnapshot() {
-      CloseHandle(handle);
-    }
-  } close{snapshot};
-  MODULEENTRY32W entry{};
-  entry.dwSize = sizeof(entry);
-  bool found = false;
-  for (BOOL next = Module32FirstW(snapshot, &entry); next; next = Module32NextW(snapshot, &entry)) {
-    bool selected = false;
-    for (const auto* name : {
-           L"dxgi.dll",
-           L"d3d12.dll",
-           L"winmm.dll",
-           L"dinput8.dll",
-           L"version.dll",
-           L"ReShade64.dll",
-           L"renodx-crimsondesert.addon64",
-           L"sl.interposer.dll",
-           L"nvngx_dlss.dll",
-           L"nvngx_dlssd.dll",
-           L"nvngx_dlssg.dll",
-         }) {
-      selected |= _wcsicmp(entry.szModule, name) == 0;
-    }
-    if (selected) {
-      found = true;
-      const auto message = "Loaded graphics/loader module: " +
-        module_name_utf8(entry.hModule) +
-        "; file version=" +
-        file_version(entry.hModule);
-      log(LogLevel::debug, message.c_str());
-    }
-  }
-  if (!found) {
-    log(LogLevel::debug, "No listed graphics/loader modules observed");
-  }
-  log(LogLevel::debug, "Graphics module snapshot complete");
-}
-
-void log_environment() {
-  char message[192]{};
-  std::snprintf(
-    message,
-    sizeof(message),
-    "Build: source=%s; configuration=%s; MSVC=%d; x64",
-    PHI_BUILD_ID,
-    PHI_BUILD_CONFIG,
-    _MSC_FULL_VER
-  );
-  log(LogLevel::info, message);
-
-  using GetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
-  const auto get_version =
-    reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
-  OSVERSIONINFOW version{};
-  version.dwOSVersionInfoSize = sizeof(version);
-  if (get_version && get_version(&version) >= 0) {
-    std::snprintf(
-      message,
-      sizeof(message),
-      "Windows version: %lu.%lu; build=%lu",
-      version.dwMajorVersion,
-      version.dwMinorVersion,
-      version.dwBuildNumber
-    );
-    log(LogLevel::info, message);
-  } else {
-    log(LogLevel::debug, "Windows version unavailable");
-  }
-}
-
-void log_settings(const Config& config) {
-  char message[320]{};
-  std::snprintf(
-    message,
-    sizeof(message),
-    "Mod settings: enabled=%s; show icon=%s; force show=%s; position=%d,%d; scale=%.3f; show "
-    "delay=%d ms; "
-    "sound=%s; sound cooldown=%d ms; sound volume=%d%%; toggle key=0x%X modifiers=0x%X; "
-    "unload key=0x%X modifiers=0x%X",
-    config.enabled ? "yes" : "no",
-    config.show_icon ? "yes" : "no",
-    config.force_show ? "yes" : "no",
-    config.x,
-    config.y,
-    static_cast<double>(config.scale),
-    config.show_delay_ms,
-    config.sound_enabled ? "yes" : "no",
-    config.sound_cooldown_ms,
-    config.sound_volume_percent,
-    static_cast<unsigned>(config.toggle_hotkey.key),
-    config.toggle_hotkey.modifiers,
-    static_cast<unsigned>(config.unload_hotkey.key),
-    config.unload_hotkey.modifiers
-  );
-  log(LogLevel::debug, message);
-}
 
 void report_exception(const char* message) noexcept {
   try {
@@ -276,6 +87,21 @@ public:
     if (config.treasure_range.enabled) {
       treasure_radius.emplace(config_path, config.treasure_range.radius);
     }
+
+    prepare(config, folder);
+    start_graphics(config);
+    start_observers(config);
+
+    log(LogLevel::debug, "Startup: polling loop begin");
+    while (poll_once(config, sound_volume, treasure_radius)) {
+      // Keep menu visibility sampling responsive without busy-waiting. Windows may
+      // round this timeout up according to the system timer resolution.
+      Sleep(5);
+    }
+  }
+
+private:
+  void prepare(const Config& config, const std::wstring& folder) {
     const auto sound_path = folder + L"PirateHatHUD_treasure.wav";
     const bool custom_sound = GetFileAttributesW(sound_path.c_str()) != INVALID_FILE_ATTRIBUTES;
 
@@ -307,13 +133,16 @@ public:
     indicator_.set_menu_state(menu_.state());
     indicator_.set_minimap_state(minimap_.state());
     indicator_.set_treasure_state(observer_.state());
+  }
+
+  void start_graphics(const Config& config) {
     if (config.show_icon) {
       set_overlay_hud(indicator_.hud_state());
       logger_configured_ = true;
       set_overlay_log(log);
       log(LogLevel::debug, "Startup: graphics hooks begin");
       if (config.logging.level <= LogLevel::debug) {
-        log_graphics_modules("Graphics module snapshot before hook startup");
+        app_diagnostics::log_graphics_modules("Graphics module snapshot before hook startup");
       }
       const bool overlay_started = start_overlay();
       exit_.retain |= overlay_started;
@@ -324,12 +153,14 @@ public:
           : "DX12 hooks unavailable; overlay disabled"
       );
       if (config.logging.level <= LogLevel::debug) {
-        log_graphics_modules("Graphics module snapshot after hook startup");
+        app_diagnostics::log_graphics_modules("Graphics module snapshot after hook startup");
       }
     } else {
       log(LogLevel::info, "Icon disabled by show_icon=0; graphics hooks skipped");
     }
+  }
 
+  void start_observers(const Config& config) {
     log(LogLevel::debug, "Startup: treasure observer begin");
     const bool treasure_started = observer_.start();
     exit_.retain |= treasure_started;
@@ -362,71 +193,65 @@ public:
           : "Startup: audio volume observer unavailable"
       );
     }
-
-    log(LogLevel::debug, "Startup: polling loop begin");
-
-    for (;;) {
-      if (treasure_radius) {
-        treasure_range_.poll(treasure_radius->poll());
-      }
-      observer_.poll();
-      minimap_.poll();
-      menu_.poll();
-      if (config.sound_enabled) {
-        audio_volume_.poll();
-      }
-      indicator_.update();
-
-      const auto actions = poll_hotkeys(config.toggle_hotkey, config.unload_hotkey);
-
-      if (actions.toggle) {
-        indicator_.toggle();
-        enabled_ = !enabled_;
-        log(LogLevel::info, enabled_ ? "Mod enabled by hotkey" : "Mod disabled by hotkey");
-      }
-
-      if (config.show_icon) {
-        set_overlay_hud(indicator_.hud_state());
-      }
-
-      if (actions.unload) {
-        log(LogLevel::info, "Stop requested by hotkey");
-        break;
-      }
-
-      const bool sound_allowed = enabled_ &&
-        minimap_state_ == MinimapState::visible &&
-        menu_state_ == MenuState::closed &&
-        game_is_foreground();
-
-      const auto volume = audio_volume_.state();
-      const auto volume_percent = sound_volume.poll();
-      const float gain = volume.known
-        ? static_cast<float>(volume.master_percent * volume.effects_percent) /
-          10000.0f *
-          (volume_percent / 100.0f)
-        : 0.0f;
-      if (!sound_allowed || gain == 0.0f) {
-        sound_.stop();
-      }
-
-      if (sound_policy_.update(treasure_state_, sound_allowed) && gain > 0.0f) {
-        sound_.play(gain);
-      }
-
-      // Keep menu visibility sampling responsive without busy-waiting. Windows may
-      // round this timeout up according to the system timer resolution.
-      Sleep(5);
-    }
   }
 
-private:
-  void finish() noexcept {
-    if (finished_) {
-      return;
+  bool poll_once(
+    const Config& config,
+    SoundVolumeConfig& sound_volume,
+    std::optional<TreasureRadiusConfig>& treasure_radius
+  ) {
+    if (treasure_radius) {
+      treasure_range_.poll(treasure_radius->poll());
+    }
+    observer_.poll();
+    minimap_.poll();
+    menu_.poll();
+    if (config.sound_enabled) {
+      audio_volume_.poll();
+    }
+    indicator_.update();
+
+    const auto actions = poll_hotkeys(config.toggle_hotkey, config.unload_hotkey);
+
+    if (actions.toggle) {
+      indicator_.toggle();
+      enabled_ = !enabled_;
+      log(LogLevel::info, enabled_ ? "Mod enabled by hotkey" : "Mod disabled by hotkey");
     }
 
-    finished_ = true;
+    if (config.show_icon) {
+      set_overlay_hud(indicator_.hud_state());
+    }
+
+    if (actions.unload) {
+      log(LogLevel::info, "Stop requested by hotkey");
+      return false;
+    }
+
+    const bool sound_allowed = enabled_ &&
+      minimap_state_ == MinimapState::visible &&
+      menu_state_ == MenuState::closed &&
+      game_is_foreground();
+
+    const auto volume = audio_volume_.state();
+    const auto volume_percent = sound_volume.poll();
+    const float gain = volume.known
+      ? static_cast<float>(volume.master_percent * volume.effects_percent) /
+        10000.0f *
+        (volume_percent / 100.0f)
+      : 0.0f;
+    if (!sound_allowed || gain == 0.0f) {
+      sound_.stop();
+    }
+
+    if (sound_policy_.update(treasure_state_, sound_allowed) && gain > 0.0f) {
+      sound_.play(gain);
+    }
+
+    return true;
+  }
+
+  void finish() noexcept {
     stop_hotkeys();
     treasure_range_.stop();
     const auto observer_stop = observer_.stop();
@@ -442,7 +267,7 @@ private:
     menu_subscription_.reset();
     sound_.stop();
 
-    // Failed starts can leave partially installed hooks; always ask both owners to stop.
+    // A failed graphics start can still leave partially installed hooks.
     const auto overlay_stop = stop_overlay();
     exit_.retain |= overlay_stop.module_must_remain_loaded ||
       !overlay_stop.hooks_disabled ||
@@ -475,7 +300,6 @@ private:
   Subscription subscription_;
   Subscription minimap_subscription_;
   bool logger_configured_ = false;
-  bool finished_ = false;
 };
 } // namespace
 
@@ -499,14 +323,10 @@ AppExitDisposition run_app(HMODULE module) noexcept {
       const bool legacy_config =
         GetFileAttributesW(config_path.c_str()) == INVALID_FILE_ATTRIBUTES &&
         GetFileAttributesW(legacy_config_path.c_str()) != INVALID_FILE_ATTRIBUTES;
-      const auto config = read_config(legacy_config ? legacy_config_path : config_path);
+      const auto& selected_config_path = legacy_config ? legacy_config_path : config_path;
+      const auto config = read_config(selected_config_path);
       logging.open(folder, config.logging);
-      log(LogLevel::info, PHI_VERSION);
-      log_environment();
-      log_settings(config);
-      log(LogLevel::info, ("Game EXE version: " + file_version()).c_str());
-      log(LogLevel::info, ("Process EXE: " + module_name_utf8(nullptr)).c_str());
-      log(LogLevel::info, ("Mod ASI: " + module_name_utf8(module)).c_str());
+      app_diagnostics::log_startup(module, config);
 
       if (legacy_config) {
         log(
@@ -532,7 +352,7 @@ AppExitDisposition run_app(HMODULE module) noexcept {
       }
       if (icon_ready) {
         AppSession session(config, exit);
-        session.run(config, folder, legacy_config ? legacy_config_path : config_path);
+        session.run(config, folder, selected_config_path);
       }
 
       log(LogLevel::info, exit.retain ? "Stopped; DLL retained" : "Stopped; DLL unload allowed");
