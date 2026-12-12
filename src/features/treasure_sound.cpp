@@ -5,8 +5,13 @@ TreasureSound::TreasureSound(bool enabled, int cooldown_ms)
   : enabled_(enabled),
     cooldown_(cooldown_ms < 0 ? 1000 : cooldown_ms) {}
 
-bool TreasureSound::update(TreasureState treasure, bool allowed, Clock::time_point now) {
-  const bool first_sample = !initialized_ && allowed && treasure != TreasureState::unknown;
+bool TreasureSound::update(
+  TreasureState treasure,
+  SoundEligibility eligibility,
+  Clock::time_point now
+) {
+  const bool first_sample =
+    !initialized_ && eligibility != SoundEligibility::blocked && treasure != TreasureState::unknown;
   const bool activated =
     treasure == TreasureState::active && (first_sample || previous_ == TreasureState::inactive);
   previous_ = treasure;
@@ -15,7 +20,7 @@ bool TreasureSound::update(TreasureState treasure, bool allowed, Clock::time_poi
   if (
     !activated ||
     !enabled_ ||
-    !allowed ||
+    eligibility != SoundEligibility::audible ||
     (last_notification_ && now - *last_notification_ < cooldown_)
   ) {
     return false;

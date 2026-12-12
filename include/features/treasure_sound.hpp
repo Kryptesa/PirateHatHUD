@@ -5,16 +5,21 @@
 #include <optional>
 
 namespace phi {
-// Sampled on the application thread. Initial gameplay state may notify once;
+// Blocked gameplay delays the first sample. Muted gameplay consumes it silently.
+enum class SoundEligibility { blocked, muted, audible };
 
-// subsequent suppressed activations are consumed, never replayed.
+// Only audible requests start the cooldown. Suppressed detections are never replayed.
 class TreasureSound {
 public:
   using Clock = std::chrono::steady_clock;
 
   explicit TreasureSound(bool enabled = true, int cooldown_ms = 1000);
 
-  bool update(TreasureState treasure, bool allowed, Clock::time_point now = Clock::now());
+  bool update(
+    TreasureState treasure,
+    SoundEligibility eligibility,
+    Clock::time_point now = Clock::now()
+  );
 
 private:
   bool enabled_;

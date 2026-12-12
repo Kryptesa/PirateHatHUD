@@ -116,7 +116,9 @@ is silent and is not replayed later. Sound is independent of the icon's return d
 Both embedded and custom notification sounds follow the game's overall and effects
 volume sliders. Either slider at zero mutes the notification. If the game settings
 cannot be read safely, sound is suppressed and a diagnostic is logged; the icon still
-works. Restoring volume does not replay missed notifications. Nonzero changes apply
+works. Muted detections do not start or extend the cooldown. Restoring volume
+does not replay missed notifications. A new detection can notify immediately
+unless a previous audible request is still on cooldown. Nonzero changes apply
 to the next sound, using linear scaling of both sliders.
 
 Hotkeys accept case-insensitive key names, optionally preceded by `Ctrl`, `Alt`,

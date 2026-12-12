@@ -368,17 +368,24 @@ Menu implementation evidence and remaining game checks: [menu observation](menu-
 
 ## Treasure sound
 
-Application composition combines minimap, menu, mod enablement and foreground state
-into playback eligibility, then passes this and sampled treasure state to the
-sound policy, configured with sound enablement and cooldown. The first known treasure
-sample with playback eligibility initializes the policy and notifies once if active,
-including startup from unknown or waiting for loading/menu gating to clear. Later,
-only an observed inactive-to-active transition can request playback; recovery from
-unknown remains silent. Disabled sound/mod, hidden or unknown minimap, open or unknown menu,
-an unfocused game and cooldown suppress the request without deferring it. The policy
-does not consume HUD visibility, show_icon, show_delay_ms or force_show.
+When sound is disabled at startup, the application skips WAV preparation, game
+volume observation and playback decisions. If WAV preparation fails, the icon
+and radius override remain available and the audio observer stays inactive.
 
-The application owns the platform WAV player and connects policy requests to it.
+The application passes the sampled treasure state and `SoundEligibility` to the
+sound policy. A disabled mod, hidden or unknown minimap, open or unknown menu,
+or unfocused game blocks the first gameplay sample. Once these conditions clear,
+the first known sample initializes the policy. An active sample requests a sound
+only when the effective gain is positive. Zero gain or unknown volume consumes
+the detection silently without starting, extending or clearing the cooldown.
+Later, only an observed inactive-to-active transition can request playback.
+Recovery from unknown, unmuting and returning to gameplay do not replay events.
+The cooldown starts when the policy requests audible playback. The policy does
+not consume HUD visibility, show_icon, show_delay_ms or force_show.
+
+The application tracks whether the WAV player has accepted a play request since
+the last stop. Suppression or shutdown queues one stop for outstanding playback.
+Subsequent suppressed polls leave the worker asleep until another request arrives.
 The application thread queues playback/stop commands to a dedicated audio worker;
 game hooks still capture data only. Device calls never run on the polling thread or
 under the command mutex. A single pending command keeps the latest request, without

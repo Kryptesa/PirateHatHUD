@@ -19,13 +19,13 @@ the same INI reader. Keep each stage in a focused commit with regression tests.
 
 ### 2. Sound
 
-- [ ] Consume muted detections without starting the cooldown. Restoring volume
+- [x] Consume muted detections without starting the cooldown. Restoring volume
   must stay silent until a new detection occurs.
-- [ ] Test a muted detection followed by an inactive sample and a new audible
+- [x] Test a muted detection followed by an inactive sample and a new audible
   detection within the cooldown interval.
-- [ ] Stop pending or active playback once when sound becomes unavailable.
+- [x] Stop pending or active playback once when sound becomes unavailable.
   Avoid waking the audio worker on every poll while sound remains suppressed.
-- [ ] Skip volume polling and playback work when sound is disabled at startup.
+- [x] Skip volume polling and playback work when sound is disabled at startup.
 
 ### 3. Application and observer lifecycle
 

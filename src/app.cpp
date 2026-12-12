@@ -271,15 +271,7 @@ public:
 
   void run(const Config& config, const std::wstring& folder, const std::wstring& config_path) {
     LiveConfig live_config(config_path, config);
-    const auto sound_path = folder + L"PirateHatHUD_treasure.wav";
-    const bool custom_sound = GetFileAttributesW(sound_path.c_str()) != INVALID_FILE_ATTRIBUTES;
-
-    if (
-      config.sound_enabled &&
-      !(custom_sound ? sound_.prepare(sound_path) : sound_.prepare_embedded())
-    ) {
-      log(LogLevel::warn, "Embedded or custom treasure WAV invalid; sound unavailable");
-    }
+    const bool sound_ready = config.sound_enabled && prepare_sound(folder);
 
     subscription_ = observer_.subscribe([this](const TreasureStateChanged& event) {
       treasure_state_ = event.current;
@@ -347,7 +339,7 @@ public:
       LogLevel::debug,
       menu_started ? "Startup: menu observer ready" : "Startup: menu observer unavailable"
     );
-    if (config.sound_enabled) {
+    if (sound_ready) {
       log(LogLevel::debug, "Startup: audio volume observer begin");
       const bool audio_started = audio_volume_.start();
       log(
@@ -368,7 +360,7 @@ public:
       observer_.poll();
       minimap_.poll();
       menu_.poll();
-      if (config.sound_enabled) {
+      if (sound_ready) {
         audio_volume_.poll();
       }
       indicator_.update();
@@ -390,23 +382,8 @@ public:
         break;
       }
 
-      const bool sound_allowed = enabled_ &&
-        minimap_state_ == MinimapState::visible &&
-        menu_state_ == MenuState::closed &&
-        game_is_foreground();
-
-      const auto volume = audio_volume_.state();
-      const float gain = volume.known
-        ? static_cast<float>(volume.master_percent * volume.effects_percent) /
-          10000.0f *
-          (settings.sound_volume_percent / 100.0f)
-        : 0.0f;
-      if (!sound_allowed || gain == 0.0f) {
-        sound_.stop();
-      }
-
-      if (sound_policy_.update(treasure_state_, sound_allowed) && gain > 0.0f) {
-        sound_.play(gain);
+      if (sound_ready) {
+        update_sound(settings.sound_volume_percent);
       }
 
       // Keep menu visibility sampling responsive without busy-waiting. Windows may
@@ -416,6 +393,50 @@ public:
   }
 
 private:
+  bool prepare_sound(const std::wstring& folder) {
+    const auto path = folder + L"PirateHatHUD_treasure.wav";
+    const bool custom = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (custom ? sound_.prepare(path) : sound_.prepare_embedded()) {
+      return true;
+    }
+
+    log(LogLevel::warn, "Embedded or custom treasure WAV invalid; sound unavailable");
+    return false;
+  }
+
+  void update_sound(int volume_percent) {
+    auto eligibility = SoundEligibility::blocked;
+    float gain = 0.0f;
+    if (
+      enabled_ &&
+      minimap_state_ == MinimapState::visible &&
+      menu_state_ == MenuState::closed &&
+      game_is_foreground()
+    ) {
+      const auto volume = audio_volume_.state();
+      if (volume.known) {
+        gain = static_cast<float>(volume.master_percent * volume.effects_percent) /
+          10000.0f *
+          (volume_percent / 100.0f);
+      }
+      eligibility = gain > 0.0f ? SoundEligibility::audible : SoundEligibility::muted;
+    }
+
+    if (eligibility != SoundEligibility::audible) {
+      stop_sound();
+    }
+    if (sound_policy_.update(treasure_state_, eligibility) && sound_.play(gain)) {
+      sound_requested_ = true;
+    }
+  }
+
+  void stop_sound() noexcept {
+    if (sound_requested_) {
+      sound_.stop();
+      sound_requested_ = false;
+    }
+  }
+
   void finish() noexcept {
     if (finished_) {
       return;
@@ -435,7 +456,7 @@ private:
     subscription_.reset();
     minimap_subscription_.reset();
     menu_subscription_.reset();
-    sound_.stop();
+    stop_sound();
 
     // Failed starts can leave partially installed hooks; always ask both owners to stop.
     const auto overlay_stop = stop_overlay();
@@ -457,6 +478,7 @@ private:
   TreasureIndicator indicator_;
   TreasureSound sound_policy_;
   SoundPlayer sound_;
+  bool sound_requested_ = false;
   bool enabled_;
   TreasureState treasure_state_ = TreasureState::unknown;
   MinimapState minimap_state_ = MinimapState::unknown;

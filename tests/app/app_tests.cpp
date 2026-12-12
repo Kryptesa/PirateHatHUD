@@ -41,6 +41,7 @@ struct Scenario {
   bool show_icon = true;
   bool enabled = true;
   bool sound_enabled = true;
+  int sound_cooldown_ms = 1000;
   int sound_volume_percent = 100;
   phi::TreasureRangeSettings treasure_range;
   std::wstring live_config_path;
@@ -52,6 +53,7 @@ struct Scenario {
   std::vector<phi::AudioVolumeState> volumes = {{true, 100, 100}};
   std::vector<float> sound_gains;
   std::vector<unsigned> sound_play_polls;
+  std::vector<unsigned> sound_stop_polls;
   std::vector<unsigned> toggle_polls;
   unsigned polls = 0;
   std::vector<phi::TreasureState> treasure_states = {phi::TreasureState::active};
@@ -141,6 +143,7 @@ void AudioVolumeObserver::stop() noexcept {
   scenario.calls.emplace_back("audio_volume_stop");
 }
 AudioVolumeState AudioVolumeObserver::state() const {
+  step("audio_volume_state");
   return scenario.volumes
     [std::min<size_t>(scenario.polls ? scenario.polls - 1 : 0, scenario.volumes.size() - 1)];
 }
@@ -336,6 +339,7 @@ Config read_config(const std::wstring& path) {
   config.show_icon = scenario.show_icon;
   config.enabled = scenario.enabled;
   config.sound_enabled = scenario.sound_enabled;
+  config.sound_cooldown_ms = scenario.sound_cooldown_ms;
   config.sound_volume_percent = scenario.sound_volume_percent;
   config.treasure_range = scenario.treasure_range;
   config.show_delay_ms = 0;
@@ -353,6 +357,7 @@ HotkeyActions poll_hotkeys(HotkeyBinding, HotkeyBinding) {
 }
 
 bool game_is_foreground() {
+  step("foreground");
   return scenario.foreground;
 }
 
@@ -361,7 +366,7 @@ void stop_hotkeys() noexcept {
 }
 
 SoundPlayer::~SoundPlayer() {
-  stop();
+  scenario.calls.emplace_back("sound_destroy");
 }
 
 bool SoundPlayer::prepare(const std::wstring&) {
@@ -385,6 +390,7 @@ bool SoundPlayer::play(float gain) noexcept {
 }
 
 void SoundPlayer::stop() noexcept {
+  scenario.sound_stop_polls.push_back(scenario.polls);
   scenario.calls.emplace_back("sound_stop");
 }
 
@@ -529,8 +535,7 @@ int main() {
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "observer_stop") == 1);
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "overlay_stop") == 1);
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "hotkeys_stop") == 1);
-  CHECK(!has("sound_play")); // Immediate unload suppresses audio.
-  CHECK(before("sound_stop", "overlay_stop"));
+  CHECK(!has("sound_play") && !has("sound_stop")); // Immediate unload suppresses audio.
 
   scenario = {};
   scenario.enabled = false;
@@ -562,6 +567,17 @@ int main() {
     {phi::TreasureState::active, phi::TreasureState::active, phi::TreasureState::active};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "sound_play") == 1);
+  CHECK(scenario.sound_stop_polls == std::vector<unsigned>{3});
+  CHECK(before("sound_stop", "overlay_stop"));
+
+  scenario = {};
+  scenario.sound_enabled = false;
+  scenario.treasure_states = {phi::TreasureState::active, phi::TreasureState::active};
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.hud_visible);
+  CHECK(!has("sound_prepare") && !has("audio_volume_start"));
+  CHECK(!has("audio_volume_poll") && !has("audio_volume_state"));
+  CHECK(!has("foreground") && !has("sound_play") && !has("sound_stop"));
 
   for (const auto* graphics_failure : {"icon", "overlay_start", "set_logger", "hud"}) {
     scenario = {};
@@ -620,7 +636,7 @@ int main() {
   scenario.sound_volume_percent = 0;
   scenario.treasure_states = {phi::TreasureState::active, phi::TreasureState::active};
   CHECK(run() == AppExitDisposition::unload_allowed);
-  CHECK(!has("sound_play"));
+  CHECK(!has("sound_play") && !has("sound_stop"));
 
   scenario = {};
   scenario.treasure_range = {true, 15};
@@ -633,20 +649,46 @@ int main() {
   };
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.sound_gains == std::vector<float>{0.5f});
+  CHECK(scenario.sound_stop_polls == std::vector<unsigned>{3});
   CHECK(scenario.applied_radii == std::vector<float>({20, 30, 40, 50}));
   CHECK(scenario.live_config_polls == 4);
+
+  // The muted first detection is consumed. The next detection can notify immediately.
+  const std::vector<phi::TreasureState> muted_then_reactivated = {
+    phi::TreasureState::active,
+    phi::TreasureState::active,
+    phi::TreasureState::inactive,
+    phi::TreasureState::active,
+    phi::TreasureState::active
+  };
+  scenario = {};
+  scenario.sound_cooldown_ms = 60000;
+  scenario.live_settings = {{0, 15}, {100, 15}};
+  scenario.treasure_states = muted_then_reactivated;
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.sound_play_polls == std::vector<unsigned>{4});
 
   for (const auto volume :
     {phi::AudioVolumeState{},
       phi::AudioVolumeState{true, 0, 100},
       phi::AudioVolumeState{true, 100, 0}}) {
     scenario = {};
+    scenario.sound_cooldown_ms = 60000;
     scenario.volumes = {volume, {true, 100, 100}};
-    scenario.treasure_states =
-      {phi::TreasureState::active, phi::TreasureState::active, phi::TreasureState::active};
+    scenario.treasure_states = muted_then_reactivated;
     CHECK(run() == AppExitDisposition::unload_allowed);
-    CHECK(!has("sound_play")); // Restoring volume does not replay the consumed notification.
+    CHECK(scenario.sound_play_polls == std::vector<unsigned>{4});
   }
+
+  // Stop each queued play once, even across many suppressed polls and shutdown.
+  scenario = {};
+  scenario.sound_cooldown_ms = 0;
+  scenario.toggle_polls = {2, 6, 8};
+  scenario.treasure_states.assign(11, phi::TreasureState::active);
+  scenario.treasure_states[5] = phi::TreasureState::inactive;
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.sound_play_polls == std::vector<unsigned>({1, 7}));
+  CHECK(scenario.sound_stop_polls == std::vector<unsigned>({2, 8}));
 
   for (int suppression = 0; suppression < 7; ++suppression) {
     scenario = {};
@@ -674,13 +716,19 @@ int main() {
       std::count(scenario.calls.begin(), scenario.calls.end(), "sound_play") ==
       (suppression == 0 || suppression == 6 ? 1 : 0)
     );
+    if (!has("sound_play")) {
+      CHECK(!has("sound_stop"));
+    }
     CHECK(scenario.cleanup_order_valid);
   }
 
   scenario = {};
   scenario.sound_valid = false;
+  scenario.treasure_states = {phi::TreasureState::active, phi::TreasureState::active};
   CHECK(run() == AppExitDisposition::unload_allowed);
-  CHECK(has("overlay_start") && has("observer_start"));
+  CHECK(has("overlay_start") && has("observer_start") && scenario.hud_visible);
+  CHECK(has("sound_prepare") && !has("audio_volume_start") && !has("audio_volume_poll"));
+  CHECK(!has("audio_volume_state") && !has("sound_play") && !has("sound_stop"));
 
   for (const auto* failure : {
          "observer_construct",
