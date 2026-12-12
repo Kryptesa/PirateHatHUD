@@ -94,10 +94,12 @@ in the same task, including any constraints passed to delegated agents.
 - `overlay`: DX12 resources and drawing from a coherent `HudState` snapshot.
 - `platform`: INI configuration, Windows hotkeys, file logging and asynchronous WAV
   playback through `platform/sound`.
-  The radius enable state is read at startup only. App constructs `TreasureRadiusConfig`
-  and polls the modifier only for startup-enabled sessions. The watcher reads the
-  current radius once per second even when an edit preserves INI size and write time.
-  It retains its last valid value during missing, partial or invalid saves.
+  App polls one `LiveConfig` on the owner thread before sampling observers. It reads
+  the selected INI on the first poll and then at most once per second, even if the
+  file size and write time are unchanged. Only sound and range features enabled at
+  startup reload their respective values. Startup and live reads share parsers.
+  Each missing or invalid field retains its last valid value until a later poll.
+  App passes the radius to the modifier only if the override was enabled at startup.
   Disabled sessions never scan for or write a radius and never watch
   its configuration. Zero remains an internal restoration sentinel, not an INI radius.
   F9 controls presentation; it does not change the perk radius. F10
@@ -399,10 +401,9 @@ Application composition converts both percentages to linear PCM gain
 (`master * effects / 10000`), multiplies it by `[sound] volume_percent / 100`
 (default 100, range 0..100), and passes it to the platform player. Game observation
 has no audio playback dependency, and the player has no game memory dependency.
-`platform/config` checks the selected INI's modification time and size at most once
-per second on the owner thread and reloads only `volume_percent`. Missing, incomplete
-or invalid values retain the last valid volume and are retried. No observer settings
-or lifecycle are reconfigured. Zero stops current playback without replaying events.
+The same `LiveSettings` snapshot supplies the radius and notification volume for
+each polling iteration. A volume edit leaves observer settings and lifetimes
+unchanged. Zero stops current playback without replaying events.
 Each request scales a fresh copy of the prepared 8-bit or 16-bit PCM wave on the
 worker. A successful play retains that copy until replacement or synchronous stop;
 a refused play retains the previous buffer. Gain changes affect the next playback,

@@ -9,6 +9,27 @@
 namespace phi {
 
 namespace {
+std::optional<int> read_sound_volume(const std::wstring& path) {
+  wchar_t value[32]{};
+  const auto length =
+    GetPrivateProfileStringW(L"sound", L"volume_percent", L"", value, 32, path.c_str());
+  wchar_t* end = nullptr;
+  errno = 0;
+  const auto parsed = std::wcstol(value, &end, 10);
+  if (
+    length == 0 ||
+    length >= 31 ||
+    end == value ||
+    *end ||
+    errno == ERANGE ||
+    parsed < 0 ||
+    parsed > 100
+  ) {
+    return {};
+  }
+  return static_cast<int>(parsed);
+}
+
 std::optional<float> read_treasure_radius(const std::wstring& path) {
   wchar_t value[64]{};
   const auto length =
@@ -108,12 +129,7 @@ Config read_config(const std::wstring& path) {
     config.sound_cooldown_ms = defaults.sound_cooldown_ms;
   }
 
-  config.sound_volume_percent = static_cast<int>(
-    GetPrivateProfileIntW(L"sound", L"volume_percent", defaults.sound_volume_percent, path.c_str())
-  );
-  if (config.sound_volume_percent < 0 || config.sound_volume_percent > 100) {
-    config.sound_volume_percent = defaults.sound_volume_percent;
-  }
+  config.sound_volume_percent = read_sound_volume(path).value_or(defaults.sound_volume_percent);
 
   config.toggle_hotkey = read_hotkey(path, L"toggle", defaults.toggle_hotkey);
   config.unload_hotkey = read_hotkey(path, L"unload", defaults.unload_hotkey);
@@ -145,64 +161,26 @@ Config read_config(const std::wstring& path) {
   return config;
 }
 
-SoundVolumeConfig::SoundVolumeConfig(std::wstring path, int initial_volume)
+LiveConfig::LiveConfig(std::wstring path, const Config& initial)
   : path_(std::move(path)),
-    volume_(initial_volume) {}
+    sound_enabled_(initial.sound_enabled),
+    range_enabled_(initial.treasure_range.enabled),
+    settings_{initial.sound_volume_percent, initial.treasure_range.radius} {}
 
-int SoundVolumeConfig::poll(std::chrono::steady_clock::time_point now) {
+LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point now) {
   if (now < next_check_) {
-    return volume_;
+    return settings_;
   }
   next_check_ = now + std::chrono::seconds(1);
 
-  std::error_code error;
-  const auto modified = std::filesystem::last_write_time(path_, error);
-  if (error) {
-    return volume_;
+  // Editors can preserve both size and write time, or briefly leave a partial INI.
+  if (sound_enabled_) {
+    settings_.sound_volume_percent =
+      read_sound_volume(path_).value_or(settings_.sound_volume_percent);
   }
-  const auto size = std::filesystem::file_size(path_, error);
-  if (error || (observed_ && modified == modified_ && size == size_)) {
-    return volume_;
+  if (range_enabled_) {
+    settings_.treasure_radius = read_treasure_radius(path_).value_or(settings_.treasure_radius);
   }
-
-  wchar_t value[32]{};
-  const auto length =
-    GetPrivateProfileStringW(L"sound", L"volume_percent", L"", value, 32, path_.c_str());
-  wchar_t* end = nullptr;
-  errno = 0;
-  const auto parsed = std::wcstol(value, &end, 10);
-  if (
-    length == 0 ||
-    length >= 31 ||
-    end == value ||
-    *end ||
-    errno == ERANGE ||
-    parsed < 0 ||
-    parsed > 100
-  ) {
-    // Retry on the next check: editors may temporarily truncate or replace the file.
-    return volume_;
-  }
-  volume_ = static_cast<int>(parsed);
-  modified_ = modified;
-  size_ = size;
-  observed_ = true;
-  return volume_;
-}
-
-TreasureRadiusConfig::TreasureRadiusConfig(std::wstring path, float initial_radius)
-  : path_(std::move(path)),
-    radius_(initial_radius) {}
-
-float TreasureRadiusConfig::poll(std::chrono::steady_clock::time_point now) {
-  if (now < next_check_) {
-    return radius_;
-  }
-  next_check_ = now + std::chrono::seconds(1);
-  // A save can change the radius while preserving the INI's size and write time.
-  if (const auto radius = read_treasure_radius(path_)) {
-    radius_ = *radius;
-  }
-  return radius_;
+  return settings_;
 }
 } // namespace phi

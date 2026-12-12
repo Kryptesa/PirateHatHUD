@@ -17,7 +17,6 @@
 #include <cstdio>
 #include <string>
 #include <vector>
-#include <optional>
 
 namespace phi {
 
@@ -271,11 +270,7 @@ public:
   }
 
   void run(const Config& config, const std::wstring& folder, const std::wstring& config_path) {
-    SoundVolumeConfig sound_volume(config_path, config.sound_volume_percent);
-    std::optional<TreasureRadiusConfig> treasure_radius;
-    if (config.treasure_range.enabled) {
-      treasure_radius.emplace(config_path, config.treasure_range.radius);
-    }
+    LiveConfig live_config(config_path, config);
     const auto sound_path = folder + L"PirateHatHUD_treasure.wav";
     const bool custom_sound = GetFileAttributesW(sound_path.c_str()) != INVALID_FILE_ATTRIBUTES;
 
@@ -366,8 +361,9 @@ public:
     log(LogLevel::debug, "Startup: polling loop begin");
 
     for (;;) {
-      if (treasure_radius) {
-        treasure_range_.poll(treasure_radius->poll());
+      const auto settings = live_config.poll();
+      if (config.treasure_range.enabled) {
+        treasure_range_.poll(settings.treasure_radius);
       }
       observer_.poll();
       minimap_.poll();
@@ -400,11 +396,10 @@ public:
         game_is_foreground();
 
       const auto volume = audio_volume_.state();
-      const auto volume_percent = sound_volume.poll();
       const float gain = volume.known
         ? static_cast<float>(volume.master_percent * volume.effects_percent) /
           10000.0f *
-          (volume_percent / 100.0f)
+          (settings.sound_volume_percent / 100.0f)
         : 0.0f;
       if (!sound_allowed || gain == 0.0f) {
         sound_.stop();
@@ -499,7 +494,8 @@ AppExitDisposition run_app(HMODULE module) noexcept {
       const bool legacy_config =
         GetFileAttributesW(config_path.c_str()) == INVALID_FILE_ATTRIBUTES &&
         GetFileAttributesW(legacy_config_path.c_str()) != INVALID_FILE_ATTRIBUTES;
-      const auto config = read_config(legacy_config ? legacy_config_path : config_path);
+      const auto& selected_path = legacy_config ? legacy_config_path : config_path;
+      const auto config = read_config(selected_path);
       logging.open(folder, config.logging);
       log(LogLevel::info, PHI_VERSION);
       log_environment();
@@ -532,7 +528,7 @@ AppExitDisposition run_app(HMODULE module) noexcept {
       }
       if (icon_ready) {
         AppSession session(config, exit);
-        session.run(config, folder, legacy_config ? legacy_config_path : config_path);
+        session.run(config, folder, selected_path);
       }
 
       log(LogLevel::info, exit.retain ? "Stopped; DLL retained" : "Stopped; DLL unload allowed");

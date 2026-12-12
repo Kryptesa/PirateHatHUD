@@ -90,9 +90,13 @@ To keep treasure sounds without an icon, set `[indicator] show_icon=0`, keep
 toggles notifications; the icon stays hidden. Existing INIs without `show_icon`
 keep the icon enabled by default.
 
-Missing or invalid values during live reload retain the last valid value. Setting
-notification volume to zero also stops current playback; other volume changes apply
-to the next notification.
+At startup, a missing or invalid `volume_percent` defaults to 100. A missing or
+invalid `radius` keeps the range override off for that session.
+During play, the mod checks each enabled feature's setting about once a second,
+even if the file size and modification time stay the same. A missing or invalid
+value keeps its last valid setting while the other can still update.
+Setting notification volume to zero stops current playback. Other volume changes
+apply to the next notification.
 
 The range override changes the hat's native detection, including its feather effect,
 and still requires wearing the hat. It works independently of the icon and sound.

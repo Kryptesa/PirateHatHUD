@@ -14,6 +14,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define CHECK(c)                                                                                   \
@@ -42,11 +43,10 @@ struct Scenario {
   bool sound_enabled = true;
   int sound_volume_percent = 100;
   phi::TreasureRangeSettings treasure_range;
-  std::vector<float> live_radii;
-  unsigned range_config_constructions = 0;
-  unsigned range_config_polls = 0;
+  std::wstring live_config_path;
+  std::vector<phi::LiveSettings> live_settings;
+  unsigned live_config_polls = 0;
   std::vector<float> applied_radii;
-  std::vector<int> live_volumes;
   bool foreground = true;
   bool sound_valid = true;
   std::vector<phi::AudioVolumeState> volumes = {{true, 100, 100}};
@@ -315,15 +315,17 @@ void log(LogLevel, const char* message) {
   step("log");
 }
 
-SoundVolumeConfig::SoundVolumeConfig(std::wstring path, int initial_volume)
-  : path_(std::move(path)),
-    volume_(initial_volume) {}
-int SoundVolumeConfig::poll(std::chrono::steady_clock::time_point) {
-  if (!scenario.live_volumes.empty()) {
-    volume_ =
-      scenario.live_volumes[std::min<size_t>(scenario.polls - 1, scenario.live_volumes.size() - 1)];
+LiveConfig::LiveConfig(std::wstring path, const Config& initial)
+  : settings_{initial.sound_volume_percent, initial.treasure_range.radius} {
+  scenario.live_config_path = std::move(path);
+}
+
+LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point) {
+  const auto index = scenario.live_config_polls++;
+  if (index < scenario.live_settings.size()) {
+    settings_ = scenario.live_settings[index];
   }
-  return volume_;
+  return settings_;
 }
 
 Config read_config(const std::wstring& path) {
@@ -339,19 +341,6 @@ Config read_config(const std::wstring& path) {
   config.show_delay_ms = 0;
 
   return config;
-}
-
-TreasureRadiusConfig::TreasureRadiusConfig(std::wstring path, float initial_radius)
-  : path_(std::move(path)),
-    radius_(initial_radius) {
-  ++scenario.range_config_constructions;
-}
-float TreasureRadiusConfig::poll(std::chrono::steady_clock::time_point) {
-  ++scenario.range_config_polls;
-  if (!scenario.live_radii.empty()) {
-    radius_ = scenario.live_radii[std::min<size_t>(scenario.polls, scenario.live_radii.size() - 1)];
-  }
-  return radius_;
 }
 
 HotkeyActions poll_hotkeys(HotkeyBinding, HotkeyBinding) {
@@ -498,12 +487,14 @@ int main() {
     scenario = {};
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(scenario.config_path == legacy_path.wstring());
+    CHECK(scenario.live_config_path == scenario.config_path);
 
     fixtures.create(config_path);
     fixtures.create(icon_path);
     scenario = {};
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(scenario.config_path == config_path.wstring());
+    CHECK(scenario.live_config_path == scenario.config_path);
     CHECK(!scenario.embedded_icon && scenario.icon_path == icon_path.wstring());
   }
 
@@ -544,12 +535,12 @@ int main() {
   scenario = {};
   scenario.enabled = false;
   scenario.sound_enabled = false;
-  scenario.live_radii = {30, 40, 50};
+  scenario.live_settings = {{100, 30}, {100, 40}, {100, 50}};
   scenario.treasure_states =
     {phi::TreasureState::inactive, phi::TreasureState::inactive, phi::TreasureState::inactive};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.applied_radii.empty());
-  CHECK(scenario.range_config_constructions == 0 && scenario.range_config_polls == 0);
+  CHECK(!has("audio_volume_start") && !has("audio_volume_poll"));
   CHECK(!scenario.hud_visible && !has("sound_play"));
   CHECK(before("range_stop", "observer_stop"));
 
@@ -557,12 +548,12 @@ int main() {
   scenario.enabled = false;
   scenario.sound_enabled = false;
   scenario.treasure_range = {true, 30};
-  scenario.live_radii = {30, 40, 50};
+  scenario.live_settings = {{100, 30}, {100, 40}, {100, 50}};
   scenario.treasure_states =
     {phi::TreasureState::inactive, phi::TreasureState::inactive, phi::TreasureState::inactive};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.applied_radii == std::vector<float>({30, 40, 50}));
-  CHECK(scenario.range_config_constructions == 1 && scenario.range_config_polls == 3);
+  CHECK(scenario.live_config_polls == 3);
   CHECK(!scenario.hud_visible && !has("sound_play"));
   CHECK(before("range_stop", "observer_stop"));
 
@@ -632,7 +623,8 @@ int main() {
   CHECK(!has("sound_play"));
 
   scenario = {};
-  scenario.live_volumes = {0, 50, 0, 100};
+  scenario.treasure_range = {true, 15};
+  scenario.live_settings = {{0, 20}, {50, 30}, {0, 40}, {100, 50}};
   scenario.treasure_states = {
     phi::TreasureState::inactive,
     phi::TreasureState::active,
@@ -641,6 +633,8 @@ int main() {
   };
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.sound_gains == std::vector<float>{0.5f});
+  CHECK(scenario.applied_radii == std::vector<float>({20, 30, 40, 50}));
+  CHECK(scenario.live_config_polls == 4);
 
   for (const auto volume :
     {phi::AudioVolumeState{},

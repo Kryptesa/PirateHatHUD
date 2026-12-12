@@ -7,14 +7,14 @@ the same INI reader. Keep each stage in a focused commit with regression tests.
 
 ### 1. Configuration
 
-- [ ] Replace `SoundVolumeConfig` and `TreasureRadiusConfig` with a single
+- [x] Replace `SoundVolumeConfig` and `TreasureRadiusConfig` with a single
   `LiveConfig` in `platform`. Poll only settings enabled for the current session.
-- [ ] Detect volume edits even when the editor preserves both file size and
+- [x] Detect volume edits even when the editor preserves both file size and
   modification time. Cover a change from 25 to 50 with both metadata values unchanged.
-- [ ] Share parsing and validation between startup and live updates. Use defaults
+- [x] Share parsing and validation between startup and live updates. Use defaults
   at startup and keep the last valid value for each missing or invalid live setting.
-- [ ] Retry after incomplete saves and verify that the next valid edit takes effect.
-- [ ] Move configuration cases from `logger_tests.cpp` to `config_tests.cpp` and
+- [x] Retry after incomplete saves and verify that the next valid edit takes effect.
+- [x] Move configuration cases from `logger_tests.cpp` to `config_tests.cpp` and
   register the new test with CTest.
 
 ### 2. Sound

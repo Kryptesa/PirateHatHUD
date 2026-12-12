@@ -4,8 +4,6 @@
 #include "platform/hotkeys.hpp"
 #include <string>
 #include <chrono>
-#include <cstdint>
-#include <filesystem>
 
 namespace phi {
 struct TreasureRangeSettings {
@@ -33,30 +31,22 @@ struct Config {
 
 Config read_config(const std::wstring& path);
 
-// Owner-thread polling; only notification volume is reloaded.
-class SoundVolumeConfig {
-public:
-  SoundVolumeConfig(std::wstring path, int initial_volume);
-  int poll(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
-
-private:
-  std::wstring path_;
-  int volume_;
-  std::chrono::steady_clock::time_point next_check_{};
-  std::filesystem::file_time_type modified_{};
-  uintmax_t size_ = 0;
-  bool observed_ = false;
+struct LiveSettings {
+  int sound_volume_percent;
+  float treasure_radius;
 };
 
-// Created only for startup-enabled sessions; reloads radius without reading enabled.
-class TreasureRadiusConfig {
+// Poll on the owner thread. Only features enabled at startup reload their settings.
+class LiveConfig {
 public:
-  TreasureRadiusConfig(std::wstring path, float initial_radius);
-  float poll(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+  LiveConfig(std::wstring path, const Config& initial);
+  LiveSettings poll(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
 private:
   std::wstring path_;
-  float radius_;
+  bool sound_enabled_ = false;
+  bool range_enabled_ = false;
+  LiveSettings settings_;
   std::chrono::steady_clock::time_point next_check_{};
 };
 } // namespace phi
