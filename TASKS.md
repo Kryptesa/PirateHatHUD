@@ -122,6 +122,27 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 - [ ] Document the gestures, editor controls, logging modes and INI compatibility
   in `README.md` and `config.ini`.
 
+### 9. Custom icons and notification sounds
+
+- [ ] Add file controls to Indicator and Sound in variant C. Show the current
+  source (embedded or custom), an icon thumbnail or a sound test, and actions
+  to choose, replace or remove a custom file. Allow recovery from broken overrides.
+- [ ] Use a local Windows file picker. Keep file dialogs, decoding and disk I/O
+  off the render thread. Restore game focus and editor input after the dialog.
+- [ ] Validate before replacing anything. Accept PNGs up to 4096 × 4096 and
+  PCM WAVs up to 8 MiB (mono/stereo, 8/16-bit, 8–192 kHz). Reuse the existing
+  decoders and show actionable errors. Keep the last working asset on failure.
+- [ ] Preview drafts in the HUD and sound test. Removing an override previews
+  the embedded asset. Cancel or Escape discards file changes. Resetting numeric
+  settings must never delete files.
+- [ ] On Apply, copy to the existing `PirateHatHUD_treasure.png` or
+  `PirateHatHUD_treasure.wav` next to the ASI. Only remove the managed override
+  after explicit removal and Apply. Protect originals, handle a source that is
+  already the destination and preserve external edits. Roll back failed writes.
+- [ ] Support live replacement for active features. Safely retire in-flight DX12
+  textures and stop playback before replacing audio buffers. Document restart
+  requirements for features disabled at startup and preserve manual installation.
+
 ## 1.3.0 validation
 
 - [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
@@ -130,6 +151,9 @@ when the toggle binding is empty or the graphics hooks are unavailable.
   Check cursor recovery, scrolling at 720p, drag positioning and Apply/Cancel/Reset.
 - [ ] Verify all three logging modes, preservation of INI-only levels, clipboard
   contents before and after rotation, and opening the correct folder in game.
+- [ ] Test import, replacement, removal, cancellation and restart persistence
+  for both asset types. Cover malformed and oversized files, read-only folders,
+  active audio, repeated texture swaps, fullscreen focus and shutdown.
 - [ ] Verify normal treasure detection, `force_show=1`, menu and minimap transitions,
   F9 toggle and F10 shutdown in game.
 - [ ] Check visible icon placement and live scale changes in SDR and HDR in game.
