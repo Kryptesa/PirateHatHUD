@@ -196,6 +196,14 @@ target_include_directories(render_icon_tests PRIVATE "${PROJECT_SOURCE_DIR}/incl
 target_link_libraries(render_icon_tests PRIVATE imgui_static)
 add_test(NAME render_icon_tests COMMAND render_icon_tests)
 
+add_executable(editor_panel_tests render/editor_panel_tests.cpp
+  "${PROJECT_SOURCE_DIR}/src/render/editor_panel.cpp")
+target_include_directories(editor_panel_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(editor_panel_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(editor_panel_tests PRIVATE /utf-8)
+target_link_libraries(editor_panel_tests PRIVATE gdi32)
+add_test(NAME editor_panel_tests COMMAND editor_panel_tests)
+
 add_executable(hdr_shader_tests
   render/hdr_shader_tests.cpp
   "${PROJECT_SOURCE_DIR}/src/render/hdr_bytecode.cpp")
@@ -217,6 +225,7 @@ set_tests_properties(
   render_wait_tests
   swapchain_tests
   render_icon_tests
+  editor_panel_tests
   hdr_shader_tests
   image_tests
   PROPERTIES LABELS render)
