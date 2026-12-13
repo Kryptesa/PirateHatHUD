@@ -2,7 +2,6 @@
 
 #include "core/log.hpp"
 #include "render/hud_state.hpp"
-#include <memory>
 
 namespace phi::render {
 struct EditorValues {
@@ -24,6 +23,9 @@ class Editor {
 public:
   Editor();
   ~Editor();
+  Editor(const Editor&) = delete;
+  Editor& operator=(const Editor&) = delete;
+  bool available() const noexcept;
   bool show(const EditorValues& initial);
   void close() noexcept;
   bool active() const noexcept;
@@ -32,7 +34,7 @@ public:
   void feedback(EditorMessage message);
 
 private:
-  struct Window;
-  std::unique_ptr<Window> window_;
+  EditorValues snapshot_;
+  bool active_ = false;
 };
 } // namespace phi::render

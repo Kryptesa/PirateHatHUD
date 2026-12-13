@@ -184,6 +184,10 @@ bool Dx12Renderer::create_buffers(IDXGISwapChain* target_swap) {
 }
 
 bool Dx12Renderer::initialize_backend(const DXGI_SWAP_CHAIN_DESC& desc) {
+  // The icon and one atlas descriptor for each in-flight submission are external.
+  for (size_t i = 0; i <= kSubmissionCount; ++i) {
+    descriptors[i] = true;
+  }
   ImGui_ImplDX12_InitInfo init{};
   init.UserData = this;
   init.Device = device.Get();

@@ -149,6 +149,9 @@ set_tests_properties(
 
 # Render
 set(PHI_RENDER_TEST_SOURCES
+  "${PROJECT_SOURCE_DIR}/src/render/editor.cpp"
+  "${PROJECT_SOURCE_DIR}/src/render/editor_panel.cpp"
+  "${PROJECT_SOURCE_DIR}/src/render/font_texture.cpp"
   "${PROJECT_SOURCE_DIR}/src/render/dx12_renderer.cpp"
   "${PROJECT_SOURCE_DIR}/src/render/dx12_frames.cpp"
   "${PROJECT_SOURCE_DIR}/src/render/dx12_texture.cpp"
@@ -162,6 +165,7 @@ target_link_libraries(resize_tests PRIVATE imgui_static d3d12 dxgi d3dcompiler)
 add_test(NAME resize_tests COMMAND resize_tests)
 
 add_executable(dxgi_lifecycle_tests render/dxgi_lifecycle_tests.cpp
+  "${PROJECT_SOURCE_DIR}/src/render/editor_input.cpp"
   ${PHI_RENDER_TEST_SOURCES}
   "${PROJECT_SOURCE_DIR}/src/render/dxgi_hooks.cpp"
   "${PROJECT_SOURCE_DIR}/src/render/dxgi_probe.cpp"
@@ -173,6 +177,7 @@ target_link_libraries(dxgi_lifecycle_tests PRIVATE imgui_static safetyhook d3d12
 add_test(NAME dxgi_lifecycle_tests COMMAND dxgi_lifecycle_tests)
 
 add_executable(present_tests render/present_tests.cpp
+  "${PROJECT_SOURCE_DIR}/src/render/editor_input.cpp"
   ${PHI_RENDER_TEST_SOURCES}
   "${PROJECT_SOURCE_DIR}/src/render/dxgi_hooks.cpp"
   "${PROJECT_SOURCE_DIR}/src/render/dxgi_probe.cpp"
@@ -201,8 +206,20 @@ add_executable(editor_panel_tests render/editor_panel_tests.cpp
 target_include_directories(editor_panel_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(editor_panel_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(editor_panel_tests PRIVATE /utf-8)
-target_link_libraries(editor_panel_tests PRIVATE gdi32)
+target_link_libraries(editor_panel_tests PRIVATE imgui_static)
 add_test(NAME editor_panel_tests COMMAND editor_panel_tests)
+
+add_executable(editor_input_tests render/editor_input_tests.cpp
+  "${PROJECT_SOURCE_DIR}/src/render/editor_input.cpp")
+target_include_directories(editor_input_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(editor_input_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(editor_input_tests PRIVATE imgui_static comctl32)
+add_test(NAME editor_input_tests COMMAND editor_input_tests)
+
+foreach(target resize_tests dxgi_lifecycle_tests present_tests)
+  target_compile_options(${target} PRIVATE /utf-8)
+  target_link_libraries(${target} PRIVATE comctl32)
+endforeach()
 
 add_executable(hdr_shader_tests
   render/hdr_shader_tests.cpp
@@ -226,6 +243,7 @@ set_tests_properties(
   swapchain_tests
   render_icon_tests
   editor_panel_tests
+  editor_input_tests
   hdr_shader_tests
   image_tests
   PROPERTIES LABELS render)

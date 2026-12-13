@@ -1,95 +1,203 @@
 #include "render/editor_panel.hpp"
-#include <cmath>
-#include <string_view>
+#include <cstdio>
 
 #define CHECK(c)                                                                                   \
   do {                                                                                             \
     if (!(c)) {                                                                                    \
+      std::fprintf(stderr, "Line %d failed: %s\n", __LINE__, #c);                                  \
       return __LINE__;                                                                             \
     }                                                                                              \
   } while (false)
 
+namespace {
+using namespace phi::render;
+
+struct Fixture {
+  ImGuiContext* context = ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  EditorPanel panel;
+  ImVec2 origin;
+
+  Fixture() {
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.DeltaTime = 1.f / 60;
+    panel.values.preview.visible = true;
+    display({1920, 1080}, {1514, 120});
+  }
+
+  ~Fixture() {
+    ImGui::DestroyContext(context);
+  }
+
+  EditorAction frame() {
+    ImGui::NewFrame();
+    const auto action = panel.draw();
+    ImGui::Render();
+    return action;
+  }
+
+  void display(ImVec2 size, ImVec2 top_left) {
+    origin = top_left;
+    io.DisplaySize = size;
+    frame();
+    frame();
+  }
+
+  void move(float x, float y) {
+    io.AddMousePosEvent(origin.x + x, origin.y + y);
+    frame();
+  }
+
+  EditorAction button(bool pressed) {
+    io.AddMouseButtonEvent(0, pressed);
+    return frame();
+  }
+
+  EditorAction click(float x, float y) {
+    move(x, y);
+    button(true);
+    return button(false);
+  }
+
+  void enter(float x, float y, const char* text) {
+    click(x, y);
+    io.AddInputCharactersUTF8(text);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Enter, false);
+    frame();
+  }
+
+  void wheel(float delta) {
+    move(100, 243);
+    io.AddMouseWheelEvent(0, delta);
+    frame();
+    frame();
+  }
+};
+} // namespace
+
 int main() {
   using namespace phi::render;
-  EditorPanel panel;
-  panel.values.preview.visible = true;
-  const auto size = panel.layout(1920, 1080);
-  CHECK(size.cy <= 864);
-  CHECK(panel.title_bar(90, 20) && !panel.title_bar(350, 20));
-  const auto click = [&](int x, int y) {
-    panel.press(x, y);
-    panel.release();
-  };
-  const auto enter = [&](int x, int y, std::wstring_view value) {
-    click(x, y);
-    for (auto ch : value) {
-      panel.character(ch);
+  Fixture ui;
+  auto& values = ui.panel.values;
+  auto& hud = values.preview;
+  CHECK(ImGui::GetDrawData()->TotalVtxCount > 0);
+  for (const auto* list : ImGui::GetDrawData()->CmdLists) {
+    for (const auto& cmd : list->CmdBuffer) {
+      CHECK(cmd.UserCallback == nullptr);
     }
-    panel.character(L'\r');
-  };
-  enter(105, 133, L"100");
-  enter(276, 133, L"-405");
-  CHECK(panel.values.preview.x == 100 && panel.values.preview.y == -405);
-  click(165, 133);
-  click(224, 133);
-  CHECK(panel.values.preview.x == 101 && panel.values.preview.y == -406);
-  panel.press(26, 213);
-  CHECK(panel.values.preview.scale == .25f);
-  panel.drag(367, 232);
-  CHECK(panel.values.preview.scale == 4);
-  panel.release();
-  panel.drag(26, 213);
-  CHECK(panel.values.preview.scale == 4);
-  enter(288, 181, L"125");
-  CHECK(panel.values.preview.scale == 1.25f);
-  enter(288, 242, L"62000");
-  CHECK(panel.values.delay_ms == 60000);
-  click(300, 306);
-  CHECK(!panel.values.preview.visible);
+  }
+
+  // Icon dragging uses display pixels, including the original bottom anchor.
+  ui.io.AddMousePosEvent(370, 734);
+  ui.frame();
+  ui.button(true);
+  ui.io.AddMousePosEvent(400, 724);
+  ui.frame();
+  CHECK(hud.x == 380 && hud.y == -320);
+  ui.io.AddMousePosEvent(420, 1079);
+  ui.frame();
+  ui.button(false);
+  CHECK(hud.x == 400 && hud.y == -1);
+  hud.y = 25;
+  ui.io.AddMousePosEvent(420, 45);
+  ui.frame();
+  ui.button(true);
+  ui.io.AddMousePosEvent(20, 10);
+  ui.frame();
+  ui.button(false);
+  CHECK(hud.x == 0 && hud.y == 0);
+
+  // A cancelled edit must not leak into a new draft even if no empty frame was rendered.
+  ui.click(105, 133);
+  ui.io.AddInputCharactersUTF8("777");
+  ui.frame();
+  ui.io.ClearInputKeys();
+  ui.io.ClearInputMouse();
+  ui.panel = EditorPanel{};
+  hud.visible = true;
+  ui.frame();
+  ui.click(150, 34);
+  CHECK(hud.x == 350);
+
+  ui.enter(105, 133, "100");
+  ui.enter(276, 133, "-405");
+  CHECK(hud.x == 100 && hud.y == -405);
+  ui.click(165, 133);
+  ui.click(224, 133);
+  CHECK(hud.x == 101 && hud.y == -406);
+  ui.move(26, 213);
+  ui.button(true);
+  CHECK(hud.scale == .25f);
+  ui.move(367, 232);
+  CHECK(hud.scale == 4);
+  ui.button(false);
+  ui.move(26, 213);
+  CHECK(hud.scale == 4);
+  ui.enter(288, 181, "125");
+  CHECK(hud.scale == 1.25f);
+  ui.enter(288, 242, "62000");
+  CHECK(values.delay_ms == 60000);
+  ui.click(300, 306);
+  CHECK(!hud.visible);
 
   // Disabled features keep the startup values even on reset.
-  panel.values.radius = 19;
-  panel.values.volume = 45;
-  enter(280, 630, L"12.5");
-  click(50, 429);
-  click(165, 536);
-  CHECK(panel.action == EditorAction::none);
-  click(67, size.cy - 36);
-  CHECK(panel.values.preview.x == 350 && panel.values.preview.visible);
-  CHECK(panel.values.radius == 19 && panel.values.volume == 45);
-  panel.values.sound_available = true;
-  panel.values.radius_available = true;
-  enter(280, 630, L"12.5");
-  CHECK(panel.values.radius == 12.5f);
-  click(165, 536);
-  CHECK(panel.action == EditorAction::test_sound);
-  panel.action = EditorAction::none;
+  values.radius = 19;
+  values.volume = 45;
+  ui.enter(280, 630, "12.5");
+  ui.click(50, 429);
+  CHECK(ui.click(165, 536) == EditorAction::none);
+  ui.click(67, 804);
+  CHECK(hud.x == 350 && hud.visible && hud.scale == 1);
+  CHECK(values.radius == 19 && values.volume == 45);
+  values.sound_available = true;
+  values.radius_available = true;
+  ui.enter(280, 630, "12,5");
+  CHECK(values.radius == 12.5f);
+  ui.enter(280, 396, "72");
+  CHECK(values.volume == 72);
+  ui.click(188, 495);
+  CHECK(values.cooldown_ms == 30000);
+  CHECK(ui.click(165, 536) == EditorAction::test_sound);
+  CHECK(ui.frame() == EditorAction::none);
 
-  // Scroll to the bottom on a small display. Expanding diagnostics keeps the footer fixed.
-  const auto small = panel.layout(1280, 720);
-  CHECK(small.cy == 576);
-  panel.values.level = phi::LogLevel::warn;
-  panel.wheel(-1200);
-  click(113, small.cy - 96);
-  CHECK(panel.values.level == phi::LogLevel::warn);
-  click(294, small.cy - 159);
-  CHECK(panel.values.level == phi::LogLevel::debug);
-  click(95, small.cy - 113);
-  CHECK(panel.action == EditorAction::copy_log);
-  click(265, small.cy - 113);
-  CHECK(panel.action == EditorAction::open_folder);
-  panel.feedback(EditorMessage::copied);
-  click(170, small.cy - 36);
-  CHECK(panel.action == EditorAction::cancel);
-  panel.wheel(1200);
-  click(300, small.cy - 36);
-  CHECK(panel.action == EditorAction::apply);
-  click(350, 32);
-  CHECK(panel.action == EditorAction::cancel);
+  // At 720p the body scrolls while the header and footer stay fixed.
+  ui.display({1280, 720}, {874, 72});
+  values.level = phi::LogLevel::warn;
+  ui.wheel(-12);
+  ui.click(113, 480);
+  CHECK(values.level == phi::LogLevel::warn);
+  ui.click(294, 417);
+  CHECK(values.level == phi::LogLevel::debug);
+  ui.click(80, 417);
+  CHECK(values.level == phi::LogLevel::off);
+  ui.click(172, 417);
+  CHECK(values.level == phi::LogLevel::info);
+  CHECK(ui.click(95, 463) == EditorAction::copy_log);
+  ui.panel.feedback(EditorMessage::copied);
+  CHECK(ui.click(265, 463) == EditorAction::open_folder);
+  CHECK(ui.click(170, 540) == EditorAction::cancel);
+  ui.wheel(12);
+  CHECK(ui.click(300, 540) == EditorAction::apply);
+  CHECK(ui.click(350, 32) == EditorAction::cancel);
 
-  const auto large = panel.layout(3840, 2160);
-  CHECK(large.cx > size.cx);
-  click(450, large.cy - 54);
-  CHECK(panel.action == EditorAction::apply);
+  // Move the panel by its title, then resize and check the scaled button positions.
+  ui.move(120, 32);
+  ui.button(true);
+  ui.move(-80, 32);
+  ui.button(false);
+  CHECK(ui.click(100, 540) == EditorAction::apply);
+  ui.display({2560, 1440}, {2058, 195});
+  CHECK(ui.click(375, 1005) == EditorAction::apply);
+  ui.display({3840, 2160}, {3052, 240});
+  CHECK(ui.click(600, 1608) == EditorAction::apply);
+
+  ui.display({320, 240}, {9, 24});
+  CHECK(ImGui::GetDrawData()->TotalVtxCount > 0);
+  ui.display({1, 1}, {});
+  CHECK(ui.frame() == EditorAction::cancel);
   return 0;
 }

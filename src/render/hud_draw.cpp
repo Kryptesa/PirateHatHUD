@@ -9,7 +9,7 @@ void draw_hud(const HudState& hud, D3D12_GPU_DESCRIPTOR_HANDLE texture) {
   }
 
   const auto rect = icon_rect(hud, ImGui::GetIO().DisplaySize.y);
-  ImGui::GetForegroundDrawList()->AddImage(
+  ImGui::GetBackgroundDrawList()->AddImage(
     ImTextureRef(static_cast<ImTextureID>(texture.ptr)),
     {rect.left, rect.top},
     {rect.right, rect.bottom}

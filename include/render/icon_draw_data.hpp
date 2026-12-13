@@ -3,13 +3,25 @@
 #include <imgui.h>
 
 namespace phi::render {
-inline bool icon_only(const ImDrawData& data, ImTextureID icon) {
+inline bool supported_draw(
+  const ImDrawData& data,
+  ImTextureID icon,
+  const ImTextureData* atlas = nullptr,
+  ImTextureID font = ImTextureID_Invalid
+) {
   for (const auto* commands : data.CmdLists) {
     for (const auto& command : commands->CmdBuffer) {
-      if (
-        command.UserCallback ||
-        (command.ElemCount && (command.TexRef._TexData || command.GetTexID() != icon))
-      ) {
+      if (command.UserCallback) {
+        return false;
+      }
+      if (!command.ElemCount) {
+        continue;
+      }
+      if (const auto* texture = command.TexRef._TexData) {
+        if (texture != atlas || font == ImTextureID_Invalid || texture->TexID != font) {
+          return false;
+        }
+      } else if (command.TexRef._TexID != icon) {
         return false;
       }
     }
@@ -19,7 +31,7 @@ inline bool icon_only(const ImDrawData& data, ImTextureID icon) {
 }
 
 // ImGui's DX12 backend explicitly supports disabling texture updates by clearing
-// this list. Only use after icon_only(): uploads otherwise include infinite waits.
+// this list. Only use after supported_draw(): backend uploads include infinite waits.
 struct ExternalTextureDraw {
   ImDrawData& data;
   decltype(ImDrawData::Textures) textures;

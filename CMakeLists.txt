@@ -58,7 +58,8 @@ add_library(imgui_static STATIC
   ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
   ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
 target_include_directories(imgui_static PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
-target_compile_definitions(imgui_static PRIVATE IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+# This flag changes ImGuiIO and backend structure layouts for consumers too.
+target_compile_definitions(imgui_static PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 
 add_library(game_observers STATIC src/game/treasure/observer.cpp src/game/treasure/memory.cpp src/game/minimap/observer.cpp
   src/game/menu/observer.cpp src/game/shared/ui_memory.cpp src/game/minimap/memory.cpp src/game/menu/memory.cpp
@@ -80,6 +81,7 @@ add_library(PirateHatHUD SHARED "${CMAKE_CURRENT_BINARY_DIR}/generated/icon.rc"
   src/render/dxgi_diagnostics.cpp src/render/dx12_renderer.cpp src/render/dx12_frames.cpp
   src/render/dx12_texture.cpp src/render/dx12_hdr.cpp src/render/hdr_bytecode.cpp
   src/render/image.cpp src/render/hud_draw.cpp src/render/editor.cpp src/render/editor_panel.cpp
+  src/render/editor_input.cpp src/render/font_texture.cpp
   src/platform/config.cpp src/platform/editor_config.cpp src/platform/hotkeys.cpp src/platform/hotkey_binding.cpp
   src/platform/logger.cpp src/platform/sound.cpp src/platform/wave_pcm.cpp)
 target_include_directories(PirateHatHUD PRIVATE include)
@@ -87,7 +89,7 @@ target_compile_definitions(PirateHatHUD PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNI
   PHI_VERSION="${PROJECT_VERSION}")
 target_compile_options(PirateHatHUD PRIVATE /W4 /EHsc /utf-8)
 target_link_libraries(PirateHatHUD PRIVATE game_observers treasure_indicator safetyhook
-  imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 gdi32)
+  imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 comctl32)
 set_target_properties(PirateHatHUD PROPERTIES PREFIX "" SUFFIX ".asi")
 
 add_custom_command(TARGET PirateHatHUD POST_BUILD
@@ -137,4 +139,4 @@ endforeach()
 phi_check_target(game_observers safetyhook)
 phi_check_target(treasure_indicator)
 phi_check_target(PirateHatHUD game_observers treasure_indicator safetyhook
-  imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 gdi32)
+  imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 comctl32)

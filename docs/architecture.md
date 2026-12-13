@@ -194,13 +194,22 @@ library API:
   callbacks create device resources but never invoke the shader compiler.
 - `image`: WIC decoding of files or the embedded PNG resource into CPU RGBA pixels, independent of DX12 and hooks.
 - `hud_draw`: emits the ImGui draw command using HUD placement and a texture handle.
-- `editor` and `editor_panel`: the application thread owns and pumps a native
-  Win32 panel and a transparent input window over the game client. The panel
-  paints into a GDI back buffer. It neither subclasses the game window nor
-  sends text or fonts through the icon-only DX12 renderer. The editor exposes
-  value snapshots and actions, with no platform or game dependency. Focus
-  loss, client geometry changes and shutdown release the windows. The owner
-  closes the editor before tearing down observers and graphics hooks.
+- `editor` and `editor_frame` exchange value snapshots and actions between the
+  application and renderer. A session generation rejects stale edits. A pending
+  action retains its draft until the application consumes it. Window calls,
+  ImGui drawing and application work run outside the exchange lock. A renderer
+  fault, shutdown or two seconds without a successful submission ends editing.
+- `editor_panel` draws a movable ImGui panel, scrollable settings and anchored
+  actions inside the existing DX12 frame. The application reads the system
+  font before installing hooks. Only the renderer touches ImGui. In HDR,
+  `editor_color` converts the panel colors to linear scRGB (80 nit white) or
+  Rec.2020/ST.2084 (203 nit white) before drawing over the icon.
+- `editor_input` attaches a temporary subclass to the existing game window.
+  A thread-local window hook installs it on the owning UI thread through a
+  bounded message exchange. The subclass queues input edges and tracks cursor
+  motion for the renderer. Focus loss, resize and queue overflow cancel capture.
+  A delayed subclass becomes inert on stop and removes itself on the next
+  message. The application closes the editor before shutting down the hooks.
 
 Swapchain creation records an explicit queue association but does not select a HUD
 target. The first eligible Present must belong to the foreground, visible, unowned
@@ -248,10 +257,15 @@ resize wait for the latest ordered submission with a bounded deadline; unresolve
 submissions retain their resources. Device loss stops drawing. Retaining backbuffer
 references can prevent ResizeBuffers from succeeding.
 
-The HUD supports only image commands for its prepared icon. Backend texture uploads are
-excluded from draw submission, avoiding the ImGui DX12 backend's unbounded texture-upload
-wait. Adding text, user draw callbacks or other textures requires a separately reviewed
-upload lifecycle rather than removing the command validation.
+The renderer accepts the prepared icon and the current ImGui font atlas only.
+It rejects callbacks and foreign texture handles before bypassing the backend's
+unbounded texture-upload wait. `font_texture` records uploads on the same command
+list as the HUD and shares an immutable texture across unchanged frames. Each
+submission slot retains its own descriptor and reference to the sampled version
+until its fence completes. The uploading slot also retains the staging buffer.
+After draining the ring, resize and shutdown detach the atlas before backend
+teardown. If ImGui repacks the atlas mid-frame, the renderer skips the mixed
+commands and rebuilds them on the next frame.
 
 ## Using an observer
 

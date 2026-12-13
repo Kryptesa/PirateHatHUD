@@ -89,7 +89,8 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 
 ### 7. In-game settings editor (variant C)
 
-- [x] Use one movable panel with Indicator, Sound, Radius and Diagnostics sections.
+- [x] Render one movable Dear ImGui panel in the game's existing DX12 frame.
+  Include Indicator, Sound, Radius and Diagnostics sections.
   Limit height to 80% of the screen. Keep the header and action buttons fixed.
   Scroll the settings with the mouse wheel and show a thin gold scrollbar on overflow.
 - [x] Preview the icon, drag it to reposition it and allow precise X/Y edits.
@@ -126,9 +127,10 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 ## 1.3.0 validation
 
 - [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
-- [x] Build Release, check formatting and architecture and run all 33 tests after stages 6–8.
-- [x] Exercise the native editor with a separate 720p test window. Check icon dragging, slider input,
-  wheel scrolling, cancellation and focus restoration.
+- [x] Build Release, check formatting and architecture and run all 34 tests after stages 6–8.
+- [x] Exercise ImGui controls, drag placement, numeric edits, scrolling, focus loss
+  and input cleanup. Inspect WARP output at 720p and 1080p and exercise fenced
+  atlas uploads in SDR, scRGB and HDR10 with the GPU queue held.
 - [ ] In game, test short taps, sustained holds, rebinding, empty bindings and focus loss.
   Check cursor recovery, scrolling at 720p, drag positioning and Apply/Cancel/Reset.
 - [ ] Verify all three logging modes, preservation of INI-only levels, clipboard

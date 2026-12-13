@@ -131,7 +131,7 @@ public:
       const auto actions = poll_hotkeys(
         config.toggle_hotkey,
         config.unload_hotkey,
-        graphics_started_,
+        graphics_started_ && editor_.available(),
         editor_.active()
       );
       if (actions.toggle) {

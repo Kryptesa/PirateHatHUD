@@ -1,5 +1,6 @@
 #include "render/icon_draw_data.hpp"
 #include "render/icon_rect.hpp"
+#include "render/editor_color.hpp"
 
 #define CHECK(c)                                                                                   \
   do {                                                                                             \
@@ -37,7 +38,7 @@ int main() {
   ImGui::GetForegroundDrawList()->AddImage(ImTextureRef(icon), {10, 10}, {54, 54});
   ImGui::Render();
   auto& data = *ImGui::GetDrawData();
-  CHECK(data.TotalVtxCount > 0 && icon_only(data, icon));
+  CHECK(data.TotalVtxCount > 0 && supported_draw(data, icon));
 
   auto* textures = data.Textures;
   CHECK(textures != nullptr);
@@ -48,15 +49,28 @@ int main() {
   }
 
   CHECK(data.Textures == textures);
-  CHECK(!icon_only(data, icon + 1));
+  CHECK(!supported_draw(data, icon + 1));
 
-  data.CmdLists[0]->CmdBuffer[0].UserCallback = ImDrawCallback_ResetRenderState;
-  CHECK(!icon_only(data, icon));
+  data.CmdLists[0]->CmdBuffer[0].UserCallback = [](const ImDrawList*, const ImDrawCmd*) {};
+  CHECK(!supported_draw(data, icon));
 
   ImGui::NewFrame();
   ImGui::GetForegroundDrawList()->AddText({10, 10}, IM_COL32_WHITE, "Unexpected text");
   ImGui::Render();
-  CHECK(!icon_only(*ImGui::GetDrawData(), icon));
+  auto& text = *ImGui::GetDrawData();
+  CHECK(!supported_draw(text, icon));
+  auto* atlas = io.Fonts->TexData;
+  constexpr ImTextureID font = 456;
+  atlas->SetTexID(font);
+  CHECK(!supported_draw(text, font));
+  CHECK(!supported_draw(text, icon, atlas, font + 1));
+  CHECK(supported_draw(text, icon, atlas, font));
+  auto& command = text.CmdLists[0]->CmdBuffer[0];
+  command.TexRef = ImTextureRef(font);
+  CHECK(!supported_draw(text, icon, atlas, font));
+  atlas->SetTexID(ImTextureID_Invalid);
+  CHECK(editor_color(IM_COL32(128, 128, 128, 102), false) == IM_COL32(55, 55, 55, 102));
+  CHECK(editor_color(IM_COL32_WHITE, true) == IM_COL32(148, 148, 148, 255));
 
   ImGui::DestroyContext();
 

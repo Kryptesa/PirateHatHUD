@@ -1,12 +1,37 @@
 #include "render/dx12_renderer.hpp"
+#include "render/editor_color.hpp"
+#include "render/editor_frame.hpp"
+#include "render/editor_input.hpp"
 #include "render/icon_draw_data.hpp"
 #include <imgui.h>
 #include <backends/imgui_impl_dx12.h>
 #include <backends/imgui_impl_win32.h>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <utility>
 
 namespace phi::render {
+bool Dx12Renderer::prepare_shaders() {
+  // Read the system font on the owner thread, before installing Present hooks.
+  wchar_t directory[MAX_PATH]{};
+  const auto size = GetWindowsDirectoryW(directory, MAX_PATH);
+  if (size && size < MAX_PATH) {
+    std::ifstream file(
+      std::filesystem::path(directory) / L"Fonts" / L"segoeui.ttf",
+      std::ios::binary | std::ios::ate
+    );
+    const std::streamoff bytes = file.tellg();
+    if (bytes > 0 && bytes <= 16 * 1024 * 1024) {
+      editor_font_.resize(static_cast<size_t>(bytes));
+      if (!file.seekg(0).read(reinterpret_cast<char*>(editor_font_.data()), bytes)) {
+        editor_font_.clear();
+      }
+    }
+  }
+  return hdr_bytecode_.prepare(logger_);
+}
+
 bool same_device(ID3D12CommandQueue* queue, ID3D12Device* device) {
   if (!queue || !device) {
     return false;
@@ -17,7 +42,13 @@ bool same_device(ID3D12CommandQueue* queue, ID3D12Device* device) {
   return SUCCEEDED(queue->GetDevice(IID_PPV_ARGS(&candidate))) && candidate.Get() == device;
 }
 
+void Dx12Renderer::fault() noexcept {
+  detach_editor(window);
+  state_ = RendererState::faulted;
+}
+
 ReleaseResult Dx12Renderer::shutdown() noexcept {
+  detach_editor(window);
   state_ = RendererState::stopped;
 
   if (fence) {
@@ -32,6 +63,7 @@ ReleaseResult Dx12Renderer::shutdown() noexcept {
   }
 
   if (imgui) {
+    font_texture_.reset();
     ImGui_ImplDX12_Shutdown();
     imgui = false;
   }
@@ -125,10 +157,31 @@ bool Dx12Renderer::initialize(IDXGISwapChain* target_swap, ID3D12CommandQueue* t
   }
   log(LogLevel::debug, "DX12 frame resources ready");
 
-  descriptors[0] = true; // Reserve the first SRV for icon.png.
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   context = true;
+  auto& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.LogFilename = nullptr;
+  io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+  io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
+  // Leave room for all panel scales, including Cyrillic and software cursor glyphs.
+  io.Fonts->TexMinWidth = 1024;
+  io.Fonts->TexMinHeight = 512;
+  if (!editor_font_.empty()) {
+    ImFontConfig config;
+    config.FontDataOwnedByAtlas = false;
+    io.Fonts->AddFontFromMemoryTTF(
+      editor_font_.data(),
+      static_cast<int>(editor_font_.size()),
+      16.f,
+      &config
+    );
+  }
+  if (io.Fonts->Fonts.empty()) {
+    io.Fonts->AddFontDefault();
+    log(LogLevel::warn, "System UI font unavailable; using the default ImGui font");
+  }
 
   if (!ImGui_ImplWin32_Init(window)) {
     log(LogLevel::error, "DX12 ImGui Win32 initialization failed");
@@ -238,7 +291,8 @@ bool Dx12Renderer::render(
   // The same backbuffer can appear again before the previous HUD work completes.
   // Queue ordering protects the target; only CPU-reused command/ImGui resources
   // need a completed fence. Keep both in the same, larger submission ring.
-  auto& submission = submissions[submission_ring.next_index()];
+  const auto slot = submission_ring.next_index();
+  auto& submission = submissions[slot];
   const auto now = GetTickCount64();
   const auto required = submission_ring.required_fence();
   const auto waited = wait_fence(required, now);
@@ -300,13 +354,27 @@ bool Dx12Renderer::render(
   const bool hdr = color_space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ||
     color_space == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
   ImGui_ImplDX12_NewFrame();
+  auto& io = ImGui::GetIO();
+  io.SetAppAcceptingEvents(false);
   ImGui_ImplWin32_NewFrame();
+  io.SetAppAcceptingEvents(true);
+  // Pixel coordinates must also match the HDR icon when DXGI stretches the backbuffer.
+  const auto buffer_desc = frame.buffer->GetDesc();
+  if (io.DisplaySize.x > 0 && io.DisplaySize.y > 0) {
+    io.DisplaySize = {
+      static_cast<float>(buffer_desc.Width),
+      static_cast<float>(buffer_desc.Height)
+    };
+  }
+  editor_input::feed(window);
   ImGui::NewFrame();
+  const auto* original_atlas = io.Fonts->TexData;
 
   if (!hdr) {
     draw_hud(hud, icon_gpu);
   }
 
+  const bool editing = draw_editor(window);
   ImGui::Render();
   auto* draw_data = ImGui::GetDrawData();
 
@@ -319,9 +387,45 @@ bool Dx12Renderer::render(
     return false;
   }
 
-  // This HUD only draws the externally owned icon. Reject new font/texture users
-  // before bypassing the backend's synchronous (unbounded) texture upload path.
-  if (!icon_only(*draw_data, static_cast<ImTextureID>(icon_gpu.ptr))) {
+  // Bypass synchronous backend uploads only for our own fenced descriptors.
+  const bool needs_font = editing || io.MouseDrawCursor;
+  D3D12_GPU_DESCRIPTOR_HANDLE font{};
+  if (needs_font) {
+    // During a repack, commands within this frame may reference two different
+    // atlases. Rebuild them next frame before using this slot's single SRV.
+    if (original_atlas != io.Fonts->TexData) {
+      if (!check_result(list->Close(), "CommandList Close(font repack)")) {
+        fault();
+      }
+      return false;
+    }
+    const auto offset =
+      (slot + 1) * device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    auto cpu = srv_heap->GetCPUDescriptorHandleForHeapStart();
+    font = srv_heap->GetGPUDescriptorHandleForHeapStart();
+    cpu.ptr += offset;
+    font.ptr += offset;
+    const auto uploaded =
+      font_texture_
+        .update(device.Get(), list.Get(), *draw_data, cpu, font, static_cast<unsigned>(slot));
+    if (!uploaded) {
+      log(LogLevel::error, "DX12 font upload failed; cancelling settings editor");
+      detach_editor(window);
+      if (!check_result(list->Close(), "CommandList Close(font)")) {
+        fault();
+      }
+      return false;
+    }
+    if (hdr) {
+      convert_editor_colors(*draw_data, color_space == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+    }
+  }
+  if (!supported_draw(
+        *draw_data,
+        icon_gpu.ptr,
+        needs_font ? io.Fonts->TexData : nullptr,
+        font.ptr
+      )) {
     log(LogLevel::error, "DX12 unsupported HUD draw commands; rendering disabled");
     fault();
     return false;
@@ -338,11 +442,7 @@ bool Dx12Renderer::render(
   auto* srv = srv_heap.Get();
   list->SetDescriptorHeaps(1, &srv);
 
-  ExternalTextureDraw external_textures(*draw_data);
-  ImGui_ImplDX12_RenderDrawData(draw_data, list.Get());
-
   if (hdr && hud.visible) {
-    const auto buffer_desc = frame.buffer->GetDesc();
     draw_hdr(
       list.Get(),
       hud,
@@ -351,6 +451,9 @@ bool Dx12Renderer::render(
       color_space
     );
   }
+
+  ExternalTextureDraw external_textures(*draw_data);
+  ImGui_ImplDX12_RenderDrawData(draw_data, list.Get());
 
   std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
   list->ResourceBarrier(1, &barrier);
@@ -376,6 +479,7 @@ bool Dx12Renderer::render(
   if (check_result(queue->Signal(fence.Get(), value), "CommandQueue Signal")) {
     submission_ring.submitted(value);
     untracked_submission = false;
+    editor_presented(window);
     if (first_frame_pending) {
       log(
         LogLevel::debug,
@@ -416,12 +520,12 @@ bool Dx12Renderer::before_resize(IDXGISwapChain* candidate) {
   }
 
   if (imgui) {
+    font_texture_.reset();
     ImGui_ImplDX12_Shutdown();
     imgui = false;
   }
 
   descriptors.fill(false);
-  descriptors[0] = true;
   release_buffers();
   log(LogLevel::debug, "DX12 backbuffers released for resize");
   state_ = result == WaitResult::completed ? RendererState::resizing : RendererState::faulted;

@@ -56,9 +56,11 @@ such as Ctrl+K works the same way. An empty binding disables both gestures.
   intact when editing unrelated fields. Copy Log copies the current file
   as text. Open Folder opens Explorer and suspends the draft until the next hold.
 
-The editor uses a Windows panel over the game. Use windowed or borderless mode
-if exclusive fullscreen hides it. While editing, Mouse1 is reserved for the
+The editor uses Dear ImGui in the game's DirectX 12 frame. It opens on the
+right and shares the game's window. While editing, Mouse1 is reserved for the
 panel, including when bound to toggle or unload. Close with Escape first.
+Resizing the game window or losing the renderer cancels the draft.
+The panel follows the Windows display language for Russian and otherwise uses English.
 Sound-only sessions and sessions without graphics hooks keep immediate toggling
 and INI editing. No additional key is reserved.
 

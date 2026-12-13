@@ -473,9 +473,12 @@ void SoundPlayer::stop() noexcept {
 }
 
 namespace render {
-struct Editor::Window {};
 Editor::Editor() = default;
 Editor::~Editor() = default;
+
+bool Editor::available() const noexcept {
+  return scenario.overlay_started;
+}
 
 bool Editor::show(const EditorValues& initial) {
   step("editor_show");

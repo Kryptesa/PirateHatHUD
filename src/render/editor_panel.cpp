@@ -1,575 +1,501 @@
 #include "render/editor_panel.hpp"
+#include "render/icon_rect.hpp"
+#include <windows.h>
 #include <algorithm>
-#include <array>
+#include <charconv>
 #include <cmath>
-#include <cwchar>
-#include <string_view>
+#include <climits>
 
 namespace phi::render {
 namespace {
-constexpr int kWidth = 382;
-constexpr int kHeader = 66;
-constexpr int kFooter = 72;
-constexpr int kLeft = 26;
-constexpr int kRight = 350;
-constexpr int kTrack = kRight - kLeft;
-constexpr int kSummary = 702;
-constexpr int kExpanded = 807;
-constexpr int kDiagnostics = 651;
-constexpr int kScrollX = 363;
-constexpr auto kPaper = RGB(240, 234, 217);
-constexpr auto kGold = RGB(231, 192, 124);
-constexpr auto kDim = RGB(181, 179, 164);
-constexpr auto kBorder = RGB(107, 93, 66);
-constexpr auto kDark = RGB(13, 18, 20);
-constexpr auto kBody = RGB(21, 27, 30);
-constexpr auto kMuted = RGB(126, 127, 120);
+constexpr float kWidth = 382;
+constexpr float kHeader = 66;
+constexpr float kFooter = 72;
+constexpr float kSummary = 702;
+constexpr float kExpanded = 807;
+constexpr float kLeft = 26;
+constexpr float kRight = 350;
+constexpr float kTrack = kRight - kLeft;
 
-constexpr LogLevel kModes[] = {LogLevel::off, LogLevel::info, LogLevel::debug};
-constexpr const wchar_t* kNames[] = {L"TRACE", L"DEBUG", L"INFO", L"WARN", L"ERROR", L"OFF"};
+constexpr auto kPaper = IM_COL32(240, 234, 217, 255);
+constexpr auto kGold = IM_COL32(231, 192, 124, 255);
+constexpr auto kBright = IM_COL32(255, 218, 147, 255);
+constexpr auto kDim = IM_COL32(181, 179, 164, 255);
+constexpr auto kBorder = IM_COL32(107, 93, 66, 255);
+constexpr auto kDark = IM_COL32(13, 18, 20, 255);
+constexpr auto kBody = IM_COL32(21, 27, 30, 255);
+constexpr auto kHover = IM_COL32(49, 45, 37, 255);
+constexpr auto kMuted = IM_COL32(132, 133, 127, 255);
 
-const wchar_t* label(const wchar_t* english, const wchar_t* russian) {
-  static const bool ru = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
-  return ru ? russian : english;
+float panel_scale(ImVec2 display) {
+  // A finite set of sizes bounds the font atlas even during continuous resize.
+  if (display.x < kWidth + 12 || display.y < 540) {
+    return .75f;
+  }
+  for (const float scale : {2.f, 1.5f, 1.25f}) {
+    if (display.y >= scale * 1080 && display.x >= scale * kWidth + 12) {
+      return scale;
+    }
+  }
+  return 1;
 }
 
 struct Canvas {
-  HDC dc;
-  HFONT normal, title, small;
-  Canvas(HDC target, int width, int height, int logical_height)
-    : dc(target) {
-    SetMapMode(dc, MM_ANISOTROPIC);
-    SetWindowExtEx(dc, kWidth, logical_height, nullptr);
-    SetViewportExtEx(dc, width, height, nullptr);
-    SetBkMode(dc, TRANSPARENT);
-    normal = font(17, L"Segoe UI");
-    title = font(21, L"Georgia");
-    small = font(15, L"Segoe UI");
+  ImVec2 origin;
+  float scale;
+  bool russian;
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+
+  const char* label(const char* english, const char* ru) const {
+    return russian ? ru : english;
   }
-  ~Canvas() {
-    DeleteObject(normal);
-    DeleteObject(title);
-    DeleteObject(small);
+
+  ImVec2 point(float x, float y) const {
+    return {origin.x + scale * x, origin.y + scale * y};
   }
-  static HFONT font(int size, const wchar_t* family) {
-    return CreateFontW(
-      -size,
-      0,
-      0,
-      0,
-      FW_NORMAL,
-      FALSE,
-      FALSE,
-      FALSE,
-      DEFAULT_CHARSET,
-      OUT_DEFAULT_PRECIS,
-      CLIP_DEFAULT_PRECIS,
-      CLEARTYPE_QUALITY,
-      DEFAULT_PITCH,
-      family
+
+  void box(float x, float y, float w, float h, ImU32 color) const {
+    draw->AddRectFilled(point(x, y), point(x + w, y + h), color);
+  }
+
+  void diamond(float x, float y, float radius, ImU32 color) const {
+    draw->AddQuadFilled(
+      point(x, y - radius),
+      point(x + radius, y),
+      point(x, y + radius),
+      point(x - radius, y),
+      color
     );
   }
-  void box(int x, int y, int w, int h, COLORREF color) {
-    RECT rect{x, y, x + w, y + h};
-    SetDCBrushColor(dc, color);
-    FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-  }
+
   void text(
-    int x,
-    int y,
-    int w,
-    int h,
-    std::wstring_view value,
-    COLORREF color,
-    UINT align = DT_LEFT,
-    HFONT font_handle = nullptr
-  ) {
-    RECT rect{x, y, x + w, y + h};
-    auto old = SelectObject(dc, font_handle ? font_handle : normal);
-    SetTextColor(dc, color);
-    DrawTextW(
-      dc,
-      value.data(),
-      static_cast<int>(value.size()),
-      &rect,
-      align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS
-    );
-    SelectObject(dc, old);
+    float x,
+    float center_y,
+    const char* value,
+    ImU32 color,
+    float size = 16,
+    float align = 0
+  ) const {
+    ImGui::PushFont(nullptr, size * scale);
+    const auto extent = ImGui::CalcTextSize(value);
+    const auto p = point(x, center_y);
+    draw->AddText({p.x - extent.x * align, p.y - extent.y / 2}, color, value);
+    ImGui::PopFont();
   }
-  void button(
-    int x,
-    int y,
-    int w,
-    int h,
-    std::wstring_view value,
+
+  bool hit(const char* id, float x, float y, float w, float h) const {
+    ImGui::SetCursorScreenPos(point(x, y));
+    return ImGui::InvisibleButton(id, {w * scale, h * scale});
+  }
+
+  bool button(
+    const char* caption,
+    float x,
+    float y,
+    float w,
+    float h,
     bool selected = false,
     bool enabled = true
-  ) {
-    box(x, y, w, h, selected ? kGold : kBorder);
-    box(x + 1, y + 1, w - 2, h - 2, selected ? RGB(211, 172, 106) : kDark);
-    text(x, y, w, h, value, !enabled ? kMuted : (selected ? kDark : kGold), DT_CENTER);
+  ) const {
+    ImGui::BeginDisabled(!enabled);
+    const bool clicked = hit(caption, x, y, w, h);
+    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    const auto gold = hot ? kBright : kGold;
+    box(x, y, w, h, selected || hot ? gold : kBorder);
+    box(x + 1, y + 1, w - 2, h - 2, selected ? gold : (hot ? kHover : kDark));
+    text(x + w / 2, y + h / 2, caption, enabled ? (selected ? kDark : gold) : kMuted, 16, .5f);
+    ImGui::EndDisabled();
+    return clicked;
   }
-  void diamond(int x, int y, int r, COLORREF color) {
-    for (int i = -r; i <= r; ++i) {
-      const int half = r - std::abs(i);
-      box(x - half, y + i, half * 2 + 1, 1, color);
+
+  bool link(const char* caption, float x, float y, float w, ImU32 color) const {
+    const bool clicked = hit(caption, x, y, w, 38);
+    text(x + w / 2, y + 19, caption, ImGui::IsItemHovered() ? kBright : color, 16, .5f);
+    return clicked;
+  }
+
+  void section(float y, const char* title) const {
+    if (y > 0) {
+      box(kLeft, y, kTrack, 1, kBorder);
     }
+    diamond(32, y + 23, 6, kGold);
+    diamond(32, y + 23, 3, kBody);
+    text(48, y + 23, title, kGold, 20);
   }
-  void section(int y, const wchar_t* name) {
-    box(kLeft, y, kTrack, 1, kBorder);
-    diamond(32, y + 23, 5, kGold);
-    diamond(32, y + 23, 2, kBody);
-    text(48, y + 6, 200, 34, name, kGold, DT_LEFT, title);
+
+  template <typename T>
+  bool number(
+    float x,
+    float y,
+    float w,
+    T& value,
+    double min,
+    double max,
+    const char* unit = nullptr
+  ) const {
+    char buffer[32]{};
+    std::to_chars(buffer, buffer + sizeof(buffer) - 1, value);
+    box(x, y, w, 31, kDark);
+    ImGui::SetCursorScreenPos(point(x, y));
+    ImGui::SetNextItemWidth((unit ? w - 29 : w) * scale);
+    const bool changed = ImGui::InputText(
+      "##number",
+      buffer,
+      sizeof(buffer),
+      ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CharsDecimal
+    );
+    const bool active = ImGui::IsItemActive() || ImGui::IsItemHovered();
+    draw->AddRect(point(x, y), point(x + w, y + 31), active ? kGold : kBorder);
+    if (unit) {
+      text(x + w - 8, y + 15, unit, kDim, 14, 1);
+    }
+    if (!changed) {
+      return false;
+    }
+
+    auto* end = std::find(buffer, buffer + sizeof(buffer), '\0');
+    std::replace(buffer, end, ',', '.');
+    double parsed = 0;
+    const auto result = std::from_chars(buffer, end, parsed);
+    if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(parsed)) {
+      return false;
+    }
+    value = static_cast<T>(std::clamp(parsed, min, max));
+    return true;
+  }
+
+  void coordinate(const char* axis, float x, int& value) const {
+    ImGui::PushID(axis);
+    text(x, 67, axis, kGold);
+    if (button("-", x + 21, 52, 29, 31) && value > INT_MIN) {
+      --value;
+    }
+    number(x + 49, 52, 80, value, INT_MIN, INT_MAX);
+    if (button("+", x + 128, 52, 29, 31) && value < INT_MAX) {
+      ++value;
+    }
+    ImGui::PopID();
+  }
+
+  template <typename T>
+  bool slider(
+    float y,
+    const char* name,
+    const char* unit,
+    T& value,
+    int min,
+    int max,
+    int step = 1,
+    bool enabled = true
+  ) const {
+    ImGui::PushID(name);
+    ImGui::BeginDisabled(!enabled);
+    text(kLeft, y + 15, name, enabled ? kPaper : kMuted);
+    bool changed = number(244, y, 106, value, min, max, unit);
+    hit("##slider", kLeft - 8, y + 34, kTrack + 16, 26);
+    if (ImGui::IsItemActive()) {
+      const auto dx = ImGui::GetIO().MousePos.x - point(kLeft, 0).x;
+      const double fraction = std::clamp(dx / (scale * kTrack), 0.f, 1.f);
+      value = static_cast<T>(min + std::round(fraction * (max - min) / step) * step);
+      changed = true;
+    }
+    const auto color = enabled ? (ImGui::IsItemHovered() ? kBright : kGold) : kMuted;
+    const auto fraction = (static_cast<float>(value) - min) / (max - min);
+    const float filled = kTrack * std::clamp(fraction, 0.f, 1.f);
+    box(kLeft, y + 45, kTrack, 4, IM_COL32(81, 80, 68, 255));
+    box(kLeft, y + 45, filled, 4, color);
+    diamond(kLeft + filled, y + 47, 10, kDark);
+    diamond(kLeft + filled, y + 47, 8, color);
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    return changed;
   }
 };
 
-int handle_size(int height, int overflow) {
-  return std::max(24, height * height / (height + overflow));
+void reset(EditorValues& values) {
+  const EditorValues defaults;
+  values.preview = defaults.preview;
+  values.preview.visible = true;
+  values.delay_ms = defaults.delay_ms;
+  if (values.sound_available) {
+    values.volume = defaults.volume;
+    values.cooldown_ms = defaults.cooldown_ms;
+  }
+  if (values.radius_available) {
+    values.radius = defaults.radius;
+  }
+  values.level = defaults.level;
+}
+
+void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAction& action) {
+  const char* ms = c.label("ms", "мс");
+  auto& hud = values.preview;
+  c.section(0, c.label("Indicator", "Индикатор"));
+  c.text(kRight, 23, c.label("Drag the icon to move", "Перетащите значок"), kDim, 14, 1);
+  c.coordinate("X", kLeft, hud.x);
+  c.coordinate("Y", 193, hud.y);
+  int percent = static_cast<int>(std::round(hud.scale * 100));
+  if (c.slider(100, c.label("Scale", "Масштаб"), "%", percent, 25, 400)) {
+    hud.scale = percent / 100.f;
+  }
+  c.slider(162, c.label("Return delay", "Задержка"), ms, values.delay_ms, 0, 60000, 100);
+  c.text(kLeft, 240, c.label("Preview", "Предпросмотр"), kPaper);
+  const char* preview = hud.visible ? c.label("On", "Вкл") : c.label("Off", "Выкл");
+  ImGui::PushID("preview");
+  if (c.button(preview, 274, 225, 76, 31, hud.visible)) {
+    hud.visible = !hud.visible;
+  }
+  ImGui::PopID();
+
+  c.section(272, c.label("Sound", "Звук"));
+  const bool sound = values.sound_available;
+  c.slider(316, c.label("Volume", "Громкость"), "%", values.volume, 0, 100, 1, sound);
+  c.slider(382, c.label("Cooldown", "Интервал"), ms, values.cooldown_ms, 0, 60000, 100, sound);
+  const auto test = sound
+    ? c.label("Test sound", "Проверить звук")
+    : c.label("Sound unavailable", "Звук недоступен");
+  if (c.button(test, kLeft, 453, kTrack, 37, false, sound)) {
+    action = EditorAction::test_sound;
+  }
+
+  c.section(506, c.label("Radius", "Радиус"));
+  c.slider(
+    550,
+    c.label("Detection range", "Дальность"),
+    c.label("m", "м"),
+    values.radius,
+    1,
+    1000,
+    1,
+    values.radius_available
+  );
+  const auto hint = values.radius_available
+    ? c.label("Applied independently of the HUD", "Не зависит от видимости HUD")
+    : c.label(
+        "Enable [treasure] in the INI and restart",
+        "Включите [treasure] в INI и перезапустите игру"
+      );
+  c.text(kLeft, 625, hint, kDim, 14);
+
+  constexpr const char* names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"};
+  if (c.hit("##diagnostics", kLeft, 651, kTrack, 46)) {
+    diagnostics = !diagnostics;
+    ImGui::SetScrollY((diagnostics ? kExpanded : kSummary) * c.scale);
+  }
+  if (ImGui::IsItemHovered()) {
+    c.box(kLeft - 7, 652, kTrack + 14, 45, kHover);
+  }
+  c.section(651, c.label("Diagnostics", "Диагностика"));
+  c.text(326, 674, names[static_cast<int>(values.level)], kDim, 14, 1);
+  c.text(kRight, 674, diagnostics ? "-" : "+", kGold, 20, 1);
+  if (!diagnostics) {
+    return;
+  }
+  const auto mode = [&](float x, const char* name, LogLevel level) {
+    if (c.button(name, x, 698, 104, 35, values.level == level)) {
+      values.level = level;
+    }
+  };
+  mode(kLeft, c.label("Off", "Выкл"), LogLevel::off);
+  mode(136, c.label("Normal", "Обычный"), LogLevel::info);
+  mode(246, c.label("Detailed", "Подробный"), LogLevel::debug);
+  if (c.button(c.label("Copy log", "Скопировать лог"), kLeft, 749, 158, 36)) {
+    action = EditorAction::copy_log;
+  }
+  if (c.button(c.label("Open folder", "Открыть папку"), 192, 749, 158, 36)) {
+    action = EditorAction::open_folder;
+  }
+}
+
+const char* feedback_text(const Canvas& c, EditorMessage message) {
+  switch (message) {
+  case EditorMessage::save_failed:
+    return c.label(
+      "INI changed or unavailable. Edits kept.",
+      "INI изменён или недоступен. Правки остались."
+    );
+  case EditorMessage::logging_failed:
+    return c.label("INI saved. Logging unavailable.", "INI сохранён. Лог недоступен.");
+  case EditorMessage::copied:
+    return c.label("Log copied", "Лог скопирован");
+  case EditorMessage::copy_failed:
+    return c.label("Cannot copy the current log", "Не удалось скопировать лог");
+  case EditorMessage::folder_failed:
+    return c.label("Cannot open the log folder", "Не удалось открыть папку");
+  case EditorMessage::muted:
+    return c.label("Sound muted or unavailable", "Звук выключен или недоступен");
+  }
+  return "";
+}
+
+void header(const Canvas& c, float height, ImVec2& position, EditorAction& action) {
+  c.box(0, 0, kWidth, height, kDark);
+  c.box(1, 1, kWidth - 2, height - 2, kGold);
+  c.box(2, 2, kWidth - 4, height - 4, kDark);
+  c.box(5, 5, kWidth - 10, height - 10, kBorder);
+  c.box(6, 6, kWidth - 12, height - 12, kBody);
+  c.diamond(42, 34, 19, kGold);
+  c.diamond(42, 34, 17, kBody);
+  c.box(32, 31, 20, 10, kGold);
+  c.box(33, 32, 18, 8, kDark);
+  c.box(34, 27, 16, 3, kGold);
+  c.box(40, 32, 4, 4, kGold);
+  c.text(73, 33, "Pirate Hat HUD", kPaper, 20);
+  c.box(kLeft, kHeader - 1, kTrack, 1, kBorder);
+  c.diamond(kWidth / 2, kHeader - 1, 4, kGold);
+
+  c.hit("##title", 6, 6, 320, 58);
+  if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+  }
+  if (ImGui::IsItemActive() && !ImGui::IsItemActivated()) {
+    const auto delta = ImGui::GetIO().MouseDelta;
+    position.x += delta.x;
+    position.y += delta.y;
+  }
+  if (c.hit("##close", 326, 7, 44, 50)) {
+    action = EditorAction::cancel;
+  }
+  const auto cross = ImGui::IsItemHovered() ? kBright : kPaper;
+  c.draw->AddLine(c.point(342, 27), c.point(354, 39), cross, 1.5f * c.scale);
+  c.draw->AddLine(c.point(342, 39), c.point(354, 27), cross, 1.5f * c.scale);
+}
+
+void footer(
+  const Canvas& c,
+  float y,
+  EditorValues& values,
+  std::optional<EditorMessage> message,
+  EditorAction& action
+) {
+  c.box(kLeft, y, kTrack, 1, kBorder);
+  if (message) {
+    c.text(kWidth / 2, y + 11, feedback_text(c, *message), kGold, 14, .5f);
+  }
+  if (c.link(c.label("Reset", "Сбросить"), 17, y + 21, 102, kDim)) {
+    reset(values);
+  }
+  if (c.link(c.label("Cancel", "Отмена"), 123, y + 21, 104, kPaper)) {
+    action = EditorAction::cancel;
+  }
+  if (c.button(c.label("Apply", "Применить"), 235, y + 21, 115, 38, true)) {
+    action = EditorAction::apply;
+  }
 }
 } // namespace
 
-SIZE EditorPanel::layout(int game_width, int game_height) {
-  scale_ = std::min(
-    {1.5f,
-      std::max(1.0f, game_height / 1200.0f),
-      std::max(0.5f, (game_width - 12.0f) / kWidth),
-      std::max(0.5f, game_height / 350.0f)}
-  );
-  height_ =
-    std::clamp(static_cast<int>(game_height * .8f / scale_), 220, kHeader + kSummary + kFooter);
-  scroll_ = std::clamp(scroll_, 0, max_scroll());
-  return {std::lround(scale_ * kWidth), std::lround(scale_ * height_)};
-}
+void EditorPanel::drag_icon(ImVec2 panel_size) {
+  auto& hud = values.preview;
+  const auto mouse = ImGui::GetIO().MousePos;
+  const auto icon = icon_rect(hud, display_.y);
+  const bool over_panel = mouse.x >= position_.x &&
+    mouse.x < position_.x + panel_size.x &&
+    mouse.y >= position_.y &&
+    mouse.y < position_.y + panel_size.y;
+  const bool over_icon = hud.visible &&
+    !over_panel &&
+    mouse.x >= icon.left - 8 &&
+    mouse.x <= icon.right + 8 &&
+    mouse.y >= icon.top - 8 &&
+    mouse.y <= icon.bottom + 8;
 
-int EditorPanel::max_scroll() const {
-  return std::max(0, (diagnostics_ ? kExpanded : kSummary) + kHeader + kFooter - height_);
-}
-
-bool EditorPanel::title_bar(int x, int y) const {
-  return y < kHeader * scale_ && x < 326 * scale_;
-}
-
-void EditorPanel::paint(HDC target) {
-  const auto width = std::lround(kWidth * scale_);
-  const auto height = std::lround(height_ * scale_);
-  auto buffer = CreateCompatibleDC(target);
-  auto bitmap = CreateCompatibleBitmap(target, width, height);
-  if (!buffer || !bitmap) {
-    DeleteDC(buffer);
-    DeleteObject(bitmap);
+  if (over_icon && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    dragging_icon_ = true;
+    icon_offset_ = {mouse.x - hud.x, mouse.y - hud.y};
+  }
+  if (over_icon || dragging_icon_) {
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+  }
+  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    dragging_icon_ = false;
+  }
+  if (!dragging_icon_ || !ImGui::IsMousePosValid()) {
     return;
   }
-  const auto old = SelectObject(buffer, bitmap);
-  {
-    Canvas c(buffer, width, height, height_);
-    c.box(0, 0, kWidth, height_, kGold);
-    c.box(1, 1, kWidth - 2, height_ - 2, kDark);
-    c.box(5, 5, kWidth - 10, height_ - 10, kBorder);
-    c.box(6, 6, kWidth - 12, height_ - 12, kBody);
-    c.diamond(42, 34, 17, kGold);
-    c.diamond(42, 34, 15, kBody);
-    c.box(33, 30, 19, 10, kGold);
-    c.box(34, 31, 17, 8, kDark);
-    c.box(35, 27, 15, 2, kGold);
-    c.box(41, 32, 3, 4, kGold);
-    c.text(73, 5, 243, 57, L"Pirate Hat HUD", kPaper, DT_LEFT, c.title);
-    c.text(326, 7, 44, 50, L"×", kPaper, DT_CENTER, c.title);
-
-    const int bottom = height_ - kFooter;
-    const int visible = bottom - kHeader;
-    c.box(kLeft, kHeader - 1, kTrack, 1, kBorder);
-    c.diamond(kWidth / 2, kHeader - 1, 4, kGold);
-    const int state = SaveDC(buffer);
-    IntersectClipRect(buffer, 10, kHeader, kScrollX, bottom);
-    OffsetWindowOrgEx(buffer, 0, scroll_ - kHeader, nullptr);
-    const auto numeric =
-      [&](Field field, int x, int y, int w, std::wstring value, bool enabled = true) {
-        if (editing_ == field) {
-          value = input_ + L"|";
-        }
-        c.box(x, y, w, 31, field == editing_ ? kGold : kBorder);
-        c.box(x + 1, y + 1, w - 2, 29, kDark);
-        c.text(x + 3, y, w - 6, 31, value, enabled ? kGold : kMuted, DT_CENTER);
-      };
-    c.section(0, label(L"Indicator", L"Индикатор"));
-    c.text(
-      165,
-      6,
-      185,
-      34,
-      label(L"Drag the icon to move", L"Перетащите значок"),
-      kDim,
-      DT_RIGHT,
-      c.small
-    );
-    const auto coordinate = [&](Field field, int x, const wchar_t* axis, int value) {
-      c.text(x, 52, 22, 31, axis, kGold);
-      c.button(x + 21, 52, 29, 31, L"−");
-      numeric(field, x + 49, 52, 80, std::to_wstring(value));
-      c.button(x + 128, 52, 29, 31, L"+");
-    };
-    coordinate(Field::x, kLeft, L"X", values.preview.x);
-    coordinate(Field::y, 193, L"Y", values.preview.y);
-
-    for (const auto& row : rows()) {
-      const auto [field, y, name, unit, min, max, value, available] = row;
-      const auto color = available ? kGold : kMuted;
-      c.text(kLeft, y, 205, 31, name, available ? kPaper : kMuted);
-      wchar_t number[40]{};
-      std::swprintf(number, std::size(number), L"%.6g %ls", value, unit);
-      numeric(field, 244, y, 106, number, available);
-      const int knob = kLeft +
-        static_cast<int>(std::lround(kTrack * std::clamp((value - min) / (max - min), 0., 1.)));
-      c.box(kLeft, y + 45, kTrack, 4, RGB(81, 80, 68));
-      c.box(kLeft, y + 45, knob - kLeft, 4, color);
-      c.diamond(knob, y + 47, 9, kDark);
-      c.diamond(knob, y + 47, 7, color);
-    }
-    c.text(kLeft, 223, 220, 35, label(L"Preview", L"Предпросмотр"), kPaper);
-    c.button(
-      274,
-      225,
-      76,
-      31,
-      values.preview.visible ? label(L"On", L"Вкл") : label(L"Off", L"Выкл"),
-      values.preview.visible
-    );
-    c.section(272, label(L"Sound", L"Звук"));
-    c.button(
-      kLeft,
-      453,
-      kTrack,
-      37,
-      values.sound_available
-        ? label(L"Test sound", L"Проверить звук")
-        : label(L"Sound unavailable", L"Звук недоступен"),
-      false,
-      values.sound_available
-    );
-    c.section(506, label(L"Radius", L"Радиус"));
-    c.text(
-      kLeft,
-      608,
-      kTrack,
-      34,
-      values.radius_available
-        ? label(L"Applied independently of the HUD", L"Не зависит от видимости HUD")
-        : label(
-            L"Enable [treasure] in the INI and restart",
-            L"Включите [treasure] в INI и перезапустите игру"
-          ),
-      kDim,
-      DT_LEFT,
-      c.small
-    );
-    c.section(kDiagnostics, label(L"Diagnostics", L"Диагностика"));
-    c.text(
-      211,
-      kDiagnostics + 6,
-      115,
-      34,
-      kNames[static_cast<int>(values.level)],
-      kDim,
-      DT_RIGHT,
-      c.small
-    );
-    c.text(327, kDiagnostics + 6, 23, 34, diagnostics_ ? L"−" : L"+", kGold, DT_RIGHT, c.title);
-    if (diagnostics_) {
-      const wchar_t* modes[] =
-        {label(L"Off", L"Выкл"), label(L"Normal", L"Обычный"), label(L"Detailed", L"Подробный")};
-      for (int i = 0; i < 3; i++) {
-        c.button(kLeft + i * 110, 698, 104, 35, modes[i], values.level == kModes[i]);
-      }
-      c.button(kLeft, 749, 158, 36, label(L"Copy log", L"Скопировать лог"));
-      c.button(192, 749, 158, 36, label(L"Open folder", L"Открыть папку"));
-    }
-    RestoreDC(buffer, state);
-    const int overflow = max_scroll();
-    if (overflow) {
-      const int size = handle_size(visible, overflow);
-      c.box(kScrollX, kHeader, 3, visible, kBorder);
-      c.box(kScrollX - 1, kHeader + scroll_ * (visible - size) / overflow, 5, size, kGold);
-    }
-    c.box(kLeft, bottom, kTrack, 1, kBorder);
-    c.text(15, bottom + 1, 350, 21, message_, kGold, DT_CENTER, c.small);
-    c.text(17, bottom + 23, 102, 34, label(L"Reset", L"Сбросить"), kDim, DT_CENTER);
-    c.text(123, bottom + 23, 104, 34, label(L"Cancel", L"Отмена"), kPaper, DT_CENTER);
-    c.button(235, bottom + 21, 115, 38, label(L"Apply", L"Применить"), true);
-  }
-  SetMapMode(buffer, MM_TEXT);
-  BitBlt(target, 0, 0, width, height, buffer, 0, 0, SRCCOPY);
-  SelectObject(buffer, old);
-  DeleteObject(bitmap);
-  DeleteDC(buffer);
+  const auto side = std::ceil(icon.right - icon.left);
+  const float max_x = std::max(0.f, display_.x - side);
+  const float max_y = std::max(1.f, display_.y - side);
+  const float y = std::round(mouse.y - icon_offset_.y);
+  hud.x = static_cast<int>(std::clamp(std::round(mouse.x - icon_offset_.x), 0.f, max_x));
+  hud.y = static_cast<int>(hud.y < 0 ? std::clamp(y, -max_y, -1.f) : std::clamp(y, 0.f, max_y));
 }
 
-std::array<EditorPanel::Row, 5> EditorPanel::rows() const {
-  const auto ms = label(L"ms", L"мс");
-  return {{
-    {Field::scale,
-      100,
-      label(L"Scale", L"Масштаб"),
-      L"%",
-      25,
-      400,
-      std::round(values.preview.scale * 100.),
-      true},
-    {Field::delay,
-      162,
-      label(L"Return delay", L"Задержка"),
-      ms,
-      0,
-      60000,
-      static_cast<double>(values.delay_ms),
-      true},
-    {Field::volume,
-      316,
-      label(L"Volume", L"Громкость"),
-      L"%",
-      0,
-      100,
-      static_cast<double>(values.volume),
-      values.sound_available},
-    {Field::cooldown,
-      382,
-      label(L"Cooldown", L"Интервал"),
-      ms,
-      0,
-      60000,
-      static_cast<double>(values.cooldown_ms),
-      values.sound_available},
-    {Field::radius,
-      550,
-      label(L"Detection range", L"Дальность"),
-      label(L"m", L"м"),
-      1,
-      1000,
-      values.radius,
-      values.radius_available},
-  }};
-}
+EditorAction EditorPanel::draw() {
+  const auto display = ImGui::GetIO().DisplaySize;
+  const auto scale = panel_scale(display);
+  const float height = std::min(kHeader + kSummary + kFooter, std::floor(.8f * display.y / scale));
+  if (height < kHeader + kFooter + 40 || display.x < kWidth * scale) {
+    return EditorAction::cancel;
+  }
+  const ImVec2 size{scale * kWidth, scale * height};
+  if (!opened_frame_) {
+    opened_frame_ = ImGui::GetFrameCount();
+  }
+  const bool resized = display.x != display_.x || display.y != display_.y;
+  if (resized) {
+    display_ = display;
+    position_ = {display.x - size.x - 24, (display.y - size.y) / 2};
+    dragging_icon_ = false;
+  }
+  position_.x = std::clamp(position_.x, 0.f, display.x - size.x);
+  position_.y = std::clamp(position_.y, 0.f, display.y - size.y);
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    message_.reset();
+  }
+  drag_icon(size);
 
-void EditorPanel::set(Field field, double value) {
-  const int integer = static_cast<int>(
-    std::round(std::clamp(value, static_cast<double>(INT_MIN), static_cast<double>(INT_MAX)))
-  );
-  switch (field) {
-  case Field::x:
-    values.preview.x = integer;
-    break;
-  case Field::y:
-    values.preview.y = integer;
-    break;
-  case Field::scale:
-    values.preview.scale = std::clamp(integer, 25, 400) / 100.0f;
-    break;
-  case Field::delay:
-    values.delay_ms = std::clamp(integer, 0, 60000);
-    break;
-  case Field::volume:
-    values.volume = std::clamp(integer, 0, 100);
-    break;
-  case Field::cooldown:
-    values.cooldown_ms = std::clamp(integer, 0, 60000);
-    break;
-  case Field::radius:
-    values.radius = static_cast<float>(std::clamp(value, 1., 1000.));
-    break;
-  default:
-    break;
-  }
-}
+  ImGui::PushFont(nullptr, 16 * scale);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {8 * scale, 7 * scale});
+  ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 8 * scale);
+  ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0);
+  ImGui::PushStyleColor(ImGuiCol_Text, kGold);
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, kDark);
+  ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, kBorder);
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, kDark);
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, kBorder);
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, kGold);
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, kBright);
+  ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputText, false);
 
-void EditorPanel::commit_input() {
-  if (editing_ != Field::none && !input_.empty()) {
-    wchar_t* end = nullptr;
-    const auto number = std::wcstod(input_.c_str(), &end);
-    if (!*end && std::isfinite(number)) {
-      set(editing_, number);
+  EditorAction action = EditorAction::none;
+  constexpr auto flags = ImGuiWindowFlags_NoDecoration |
+    ImGuiWindowFlags_NoMove |
+    ImGuiWindowFlags_NoSavedSettings |
+    ImGuiWindowFlags_NoBackground;
+  ImGui::SetNextWindowPos(position_);
+  ImGui::SetNextWindowSize(size);
+  if (ImGui::Begin("##PirateHatHUD", nullptr, flags)) {
+    static const bool russian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
+    const bool ru = russian && ImGui::GetFont()->IsGlyphInFont(0x0418);
+    const Canvas panel{ImGui::GetWindowPos(), scale, ru};
+    header(panel, height, position_, action);
+    const float bottom = height - kFooter;
+    ImGui::SetCursorScreenPos(panel.point(10, kHeader));
+    ImGui::SetNextWindowContentSize({0, (diagnostics_ ? kExpanded : kSummary) * scale});
+    if (resized) {
+      ImGui::SetNextWindowScroll({0, 0});
     }
-  }
-  editing_ = Field::none;
-  input_.clear();
-}
-
-void EditorPanel::character(wchar_t key) {
-  if (editing_ == Field::none) {
-    return;
-  }
-  if (key == L'\r' || key == L'\t') {
-    commit_input();
-  } else if (key == L'\b') {
-    if (!input_.empty()) {
-      input_.pop_back();
+    const ImVec2 body_size{(kWidth - 20) * scale, (bottom - kHeader) * scale};
+    if (ImGui::BeginChild("settings", body_size, 0, ImGuiWindowFlags_NoBackground)) {
+      const ImVec2 origin{panel.origin.x, ImGui::GetCursorScreenPos().y};
+      // InputText can hold an unsubmitted edit across a close and immediate reopen.
+      ImGui::PushID(opened_frame_);
+      settings({origin, scale, ru}, values, diagnostics_, action);
+      ImGui::PopID();
     }
-  } else if (input_.size() < 11) {
-    if (key >= L'0' && key <= L'9') {
-      input_ += key;
-    } else if (key == L'-' && input_.empty() && (editing_ == Field::x || editing_ == Field::y)) {
-      input_ += key;
-    } else if (
-      (key == L'.' || key == L',') && editing_ == Field::radius && !input_.contains(L'.')
-    ) {
-      input_ += L'.';
-    }
+    ImGui::EndChild();
+    footer(panel, bottom, values, message_, action);
   }
-}
-
-void EditorPanel::press(int x, int y) {
-  message_.clear();
-  commit_input();
-  dragging_ = Field::none;
-  if (x < 0 || y < 0) {
-    return;
-  }
-  x = static_cast<int>(x / scale_);
-  y = static_cast<int>(y / scale_);
-  if (y < kHeader) {
-    if (x >= 326) {
-      action = EditorAction::cancel;
-    }
-    return;
-  }
-  const int bottom = height_ - kFooter;
-  if (y >= bottom) {
-    if (y < bottom + 18 || y > bottom + 62) {
-      return;
-    }
-    if (x < 120) {
-      const EditorValues defaults;
-      values.preview = defaults.preview;
-      values.preview.visible = true;
-      values.delay_ms = defaults.delay_ms;
-      if (values.sound_available) {
-        values.volume = defaults.volume;
-        values.cooldown_ms = defaults.cooldown_ms;
-      }
-      if (values.radius_available) {
-        values.radius = defaults.radius;
-      }
-      values.level = defaults.level;
-    } else if (x < 230) {
-      action = EditorAction::cancel;
-    } else {
-      action = EditorAction::apply;
-    }
-    return;
-  }
-  if (x >= kScrollX - 5 && max_scroll()) {
-    dragging_ = Field::scroll;
-    const auto visible = bottom - kHeader;
-    const auto size = handle_size(visible, max_scroll());
-    drag_offset_ = y - kHeader - scroll_ * (visible - size) / max_scroll();
-    if (drag_offset_ < 0 || drag_offset_ >= size) {
-      drag_offset_ = size / 2;
-    }
-    drag(static_cast<int>(x * scale_), static_cast<int>(y * scale_));
-    return;
-  }
-  y += scroll_ - kHeader;
-  if (x < kLeft - 8 || x > kRight + 8) {
-    return;
-  }
-  if (y >= 51 && y <= 84) {
-    const bool horizontal = x < 190;
-    const Field field = horizontal ? Field::x : Field::y;
-    const int offset = x - (horizontal ? kLeft : 193);
-    const double current = horizontal ? values.preview.x : values.preview.y;
-    if (offset >= 49 && offset < 128) {
-      editing_ = field;
-    } else if (offset >= 21 && offset <= 157) {
-      set(field, current + (offset < 49 ? -1 : 1));
-    }
-    return;
-  }
-  for (const auto& row : rows()) {
-    if (!row.available) {
-      continue;
-    }
-    if (y >= row.y && y < row.y + 32 && x >= 244) {
-      editing_ = row.field;
-      return;
-    }
-    if (y >= row.y + 34 && y <= row.y + 60) {
-      dragging_ = row.field;
-      drag(static_cast<int>(x * scale_), 0);
-      return;
-    }
-  }
-  if (y >= 225 && y <= 258) {
-    values.preview.visible = !values.preview.visible;
-  } else if (y >= 453 && y <= 490 && values.sound_available) {
-    action = EditorAction::test_sound;
-  } else if (y >= kDiagnostics && y < 698) {
-    diagnostics_ = !diagnostics_;
-    scroll_ = max_scroll();
-  } else if (diagnostics_ && y >= 698 && y <= 733) {
-    values.level = kModes[std::clamp((x - kLeft) / 110, 0, 2)];
-  } else if (diagnostics_ && y >= 749 && y <= 785) {
-    action = x < 189 ? EditorAction::copy_log : EditorAction::open_folder;
-  }
-}
-
-void EditorPanel::drag(int x, int y) {
-  if (dragging_ == Field::scroll) {
-    const int visible = height_ - kHeader - kFooter;
-    const int travel = visible - handle_size(visible, max_scroll());
-    if (travel > 0) {
-      const auto offset =
-        std::clamp(static_cast<int>(y / scale_) - kHeader - drag_offset_, 0, travel);
-      scroll_ = offset * max_scroll() / travel;
-    }
-    return;
-  }
-  for (const auto& row : rows()) {
-    if (row.field == dragging_) {
-      const double fraction =
-        std::clamp((x / static_cast<double>(scale_) - kLeft) / kTrack, 0., 1.);
-      auto number = row.min + fraction * (row.max - row.min);
-      if (row.field == Field::delay || row.field == Field::cooldown) {
-        number = std::round(number / 100) * 100;
-      }
-      if (row.field == Field::radius) {
-        number = std::round(number);
-      }
-      set(row.field, number);
-      break;
-    }
-  }
-}
-
-void EditorPanel::release() {
-  dragging_ = Field::none;
-}
-
-void EditorPanel::wheel(int delta) {
-  commit_input();
-  scroll_ = std::clamp(scroll_ - delta * 60 / WHEEL_DELTA, 0, max_scroll());
+  ImGui::End();
+  ImGui::PopItemFlag();
+  ImGui::PopStyleColor(7);
+  ImGui::PopStyleVar(4);
+  ImGui::PopFont();
+  return action;
 }
 
 void EditorPanel::feedback(EditorMessage message) {
-  switch (message) {
-  case EditorMessage::save_failed:
-    message_ = label(
-      L"INI changed or unavailable. Edits kept.",
-      L"INI изменён или недоступен. Черновик сохранён."
-    );
-    break;
-  case EditorMessage::logging_failed:
-    message_ = label(L"INI saved. Logging unavailable.", L"INI сохранён. Лог недоступен.");
-    break;
-  case EditorMessage::copied:
-    message_ = label(L"Log copied", L"Лог скопирован");
-    break;
-  case EditorMessage::copy_failed:
-    message_ = label(L"Cannot copy the current log", L"Не удалось скопировать лог");
-    break;
-  case EditorMessage::folder_failed:
-    message_ = label(L"Cannot open the log folder", L"Не удалось открыть папку");
-    break;
-  case EditorMessage::muted:
-    message_ = label(L"Sound muted or unavailable", L"Звук выключен или недоступен");
-    break;
-  }
+  message_ = message;
 }
 } // namespace phi::render

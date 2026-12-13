@@ -1,4 +1,7 @@
 #include "render/dx12_renderer.hpp"
+#include "render/editor.hpp"
+#include "render/editor_input.hpp"
+#include <imgui.h>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -9,6 +12,24 @@
       return __LINE__;                                                                             \
     }                                                                                              \
   } while (false)
+
+// Exercise the real editor and command list without stealing foreground focus.
+namespace phi::render::editor_input {
+static HWND captured{};
+bool start(HWND window) {
+  captured = window;
+  return true;
+}
+void stop() noexcept {
+  captured = nullptr;
+}
+bool focused() noexcept {
+  return captured != nullptr;
+}
+void feed(HWND window) {
+  ImGui::GetIO().MouseDrawCursor = captured == window;
+}
+} // namespace phi::render::editor_input
 
 namespace {
 using phi::render::ComPtr;
@@ -110,11 +131,11 @@ int main() {
   session.window = CreateWindowW(
     cls.lpszClassName,
     L"",
-    WS_OVERLAPPEDWINDOW,
+    WS_POPUP,
     0,
     0,
-    128,
-    128,
+    1280,
+    720,
     nullptr,
     nullptr,
     cls.hInstance,
@@ -145,6 +166,8 @@ int main() {
   ));
 
   auto& renderer = session.renderer;
+  Editor editor;
+  CHECK(!editor.available() && !editor.show({}));
   renderer.set_logger(capture_log);
   renderer.set_image({1, 1, {255, 255, 255, 255}});
   CHECK(renderer.prepare_shaders());
@@ -201,15 +224,17 @@ int main() {
   CHECK(log_count("DX12 first overlay frame begin") == 1);
   CHECK(log_count("DX12 first overlay submission begin") == 1);
   CHECK(log_count("DX12 render color space=") == 1);
+  CHECK(editor.available() && editor.show({}));
+  CHECK(editor.active() && editor_input::focused());
   CHECK(renderer.before_resize(swap.Get()));
-  result = swap->ResizeBuffers(3, 64, 64, DXGI_FORMAT_R16G16B16A16_FLOAT, 0);
+  result = swap->ResizeBuffers(3, 1280, 720, DXGI_FORMAT_R16G16B16A16_FLOAT, 0);
   CHECK(SUCCEEDED(result));
   renderer.after_resize(swap.Get(), result);
   result = swap->Present(0, 0);
   CHECK(SUCCEEDED(result));
   renderer.after_present(swap.Get(), S_OK, 0);
   CHECK(renderer.ready());
-  CHECK(logged("DX12 swapchain: 64x64; format=10; buffers=3;"));
+  CHECK(logged("DX12 swapchain: 1280x720; format=10; buffers=3;"));
   CHECK(
     check_submission_burst(
       renderer,
@@ -220,14 +245,42 @@ int main() {
     ) == 0
   );
 
+  CHECK(editor.poll() == EditorAction::none);
+  CHECK(ImGui::GetDrawData()->TotalVtxCount > 100);
+  CHECK(ImGui::GetIO().Fonts->TexData->TexID != ImTextureID_Invalid);
+  for (auto format : {DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM}) {
+    CHECK(renderer.before_resize(swap.Get()));
+    result = swap->ResizeBuffers(2, 1280, 720, format, 0);
+    CHECK(SUCCEEDED(result));
+    renderer.after_resize(swap.Get(), result);
+    renderer.after_present(swap.Get(), S_OK, 0);
+    const auto space = format == DXGI_FORMAT_R10G10B10A2_UNORM
+      ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+      : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    CHECK(check_submission_burst(renderer, swap.Get(), device.Get(), queue.Get(), space) == 0);
+    CHECK(ImGui::GetDrawData()->TotalVtxCount > 100);
+    CHECK(editor.poll() == EditorAction::none);
+  }
+  editor.close();
+  CHECK(!editor_input::focused());
+  CHECK(renderer.before_resize(swap.Get()));
+  renderer.after_resize(swap.Get(), S_OK);
+  renderer.after_present(swap.Get(), S_OK, 0);
+  CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
+  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
+  CHECK(editor.show({}));
   // A failed resize must stay disabled even after a later successful Present.
   CHECK(renderer.before_resize(swap.Get()));
   renderer.after_resize(swap.Get(), E_INVALIDARG);
   CHECK(logged("DX12 ResizeBuffers failed; HRESULT=0x80070057"));
   CHECK(renderer.state() == RendererState::faulted);
+  CHECK(!editor.available() && editor.poll() == EditorAction::cancel);
+  editor.close();
+  CHECK(!editor_input::focused());
   renderer.after_present(swap.Get(), S_OK, 0);
   CHECK(renderer.state() == RendererState::faulted);
   CHECK(renderer.shutdown() == ReleaseResult::released);
+  CHECK(!editor.available());
   CHECK(SUCCEEDED(swap->ResizeBuffers(2, 64, 64, DXGI_FORMAT_UNKNOWN, 0)));
   return 0;
 }

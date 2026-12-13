@@ -2,6 +2,7 @@
 
 #include "core/log.hpp"
 #include "render/image.hpp"
+#include "render/font_texture.hpp"
 #include "render/hdr_bytecode.hpp"
 #include "render/frame_ring.hpp"
 #include "render/wait_policy.hpp"
@@ -37,9 +38,7 @@ public:
 
   void set_logger(LogCallback logger);
 
-  bool prepare_shaders() {
-    return hdr_bytecode_.prepare(logger_);
-  }
+  bool prepare_shaders();
 
   bool ready() const {
     return state_ == RendererState::ready;
@@ -74,9 +73,7 @@ public:
     return state_;
   }
 
-  void fault() noexcept {
-    state_ = RendererState::faulted;
-  }
+  void fault() noexcept;
 
 private:
   struct Frame {
@@ -85,7 +82,7 @@ private:
   };
 
   // Commands and ImGui buffers follow submissions, not swapchain indices.
-  static constexpr std::size_t kSubmissionCount = 16;
+  static constexpr std::size_t kSubmissionCount = FontTexture::kSlotCount;
   struct Submission {
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> list;
@@ -139,6 +136,8 @@ private:
 
   RendererState state_{RendererState::waiting};
   Image image_;
+  std::vector<unsigned char> editor_font_;
+  FontTexture font_texture_;
   HdrBytecode hdr_bytecode_;
   LogCallback logger_{};
   IDXGISwapChain* swap{};
