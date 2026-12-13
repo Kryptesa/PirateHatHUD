@@ -1,9 +1,12 @@
 #include "platform/config.hpp"
+#include "platform/editor_config.hpp"
 #include <windows.h>
 #include <chrono>
 #include <climits>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -15,6 +18,118 @@
   } while (false)
 
 namespace {
+int test_editor_save(const std::filesystem::path& folder) {
+  using namespace phi;
+  namespace fs = std::filesystem;
+  const auto ini = folder / L"\u0448\u043b\u044f\u043f\u0430.ini";
+  const auto path = ini.wstring();
+  const auto save = [&](const std::string& bytes) {
+    std::ofstream(ini, std::ios::binary) << bytes;
+  };
+  const auto read = [&] {
+    std::ifstream input(ini, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(input), {});
+  };
+  const EditorConfig defaults{live_settings(Config{}), LogLevel::info};
+  auto draft = defaults;
+  draft.settings.force_show = true;
+  CHECK(save_editor_config(path, defaults, draft));
+  CHECK(!fs::exists(ini));
+  draft.settings.x = 50;
+  draft.settings.y = -125;
+  draft.settings.scale = 1.25f;
+  draft.settings.show_delay_ms = 25;
+  draft.settings.sound_volume_percent = 15;
+  draft.settings.sound_cooldown_ms = 350;
+  draft.level = LogLevel::debug;
+  CHECK(save_editor_config(path, defaults, draft));
+  const auto loaded = read_config(path);
+  CHECK(!loaded.force_show && !loaded.treasure_range.enabled);
+  CHECK(loaded.x == 50 && loaded.y == -125 && loaded.scale == 1.25f);
+  CHECK(loaded.show_delay_ms == 25 && loaded.sound_volume_percent == 15);
+  CHECK(loaded.sound_cooldown_ms == 350 && loaded.logging.level == LogLevel::debug);
+  CHECK(!read().contains("force_show") && !read().contains("[treasure]"));
+
+  // An old INI may lack every field and section. Do not populate unrelated defaults.
+  save("");
+  draft = defaults;
+  draft.settings.sound_volume_percent = 0;
+  CHECK(save_editor_config(path, defaults, draft));
+  CHECK(read() == "[sound]\r\nvolume_percent=0\r\n");
+  CHECK(std::ranges::distance(fs::directory_iterator(folder), fs::directory_iterator{}) == 1);
+
+  // Preserve external edits, mixed casing, spacing, quoting, comments and custom logging levels.
+  const std::string before =
+    "\xef\xbb\xbf; \xd0\xa8\xd0\xbb\xd1\x8f\xd0\xbf\xd0\xb0\n"
+    "[InDiCaTor]\nenabled=0\nshow_icon=0\nforce_show=1\n  X  =  \"350\"  \ny=-888\n";
+  const std::string after =
+    "[hotkeys]\ntoggle=Q\n[logging]\nlevel=WaRn\n[treasure]\nenabled=0\nradius=45";
+  save(before + after);
+  draft = defaults;
+  draft.settings.x = -12;
+  draft.settings.show_delay_ms = 0;
+  CHECK(save_editor_config(path, defaults, draft));
+  auto expected = before;
+  expected.replace(expected.find("350"), 3, "-12");
+  CHECK(read() == expected + "show_delay_ms=0\n" + after);
+  CHECK(save_editor_config(path, defaults, draft)); // Same edit already on disk.
+  CHECK(read() == expected + "show_delay_ms=0\n" + after);
+
+  // A conflicting changed key prevents all writes, including earlier fields.
+  draft.settings.y = -60;
+  const auto external = read();
+  CHECK(!save_editor_config(path, defaults, draft));
+  CHECK(read() == external);
+  draft = defaults;
+  draft.level = LogLevel::off;
+  CHECK(!save_editor_config(path, defaults, draft));
+  CHECK(read() == external);
+  const EditorConfig custom{defaults.settings, LogLevel::warn};
+  CHECK(save_editor_config(path, custom, draft));
+  CHECK(read().contains("level=off\n"));
+
+  const auto utf16 = [](const std::wstring& text) {
+    return std::string("\xff\xfe") +
+      std::string(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+  };
+  const std::wstring unicode = L"; \u043a\u043b\u0430\u0434\r\n[treasure]\r\nenabled=1\r\nradius=";
+  save(utf16(unicode + L"15.0\r\n"));
+  draft = defaults;
+  draft.settings.treasure_radius = 35.25f;
+  CHECK(save_editor_config(path, defaults, draft));
+  CHECK(read() == utf16(unicode + L"35.25\r\n"));
+  CHECK(read_config(path).treasure_range.radius == 35.25f);
+
+  draft = defaults;
+  draft.settings.x = 12;
+  save("[indicator]\nx=350 ; saved position\n");
+  CHECK(save_editor_config(path, defaults, draft));
+  CHECK(read().contains("; saved position"));
+  CHECK(read_config(path).x == 12);
+
+  for (const std::string invalid : {
+         "[indicator]\nx=350\nx=351\n",
+         "[indicator]\nx=350\n[indicator]\nx=350\n",
+         "[indicator]\nx=oops\n",
+         "\xff\xfe\x01",
+       }) {
+    save(invalid);
+    CHECK(!save_editor_config(path, defaults, draft));
+    CHECK(read() == invalid);
+  }
+
+  save("[indicator]\nx=350\n");
+  const auto original = read();
+  CHECK(SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_READONLY));
+  const auto saved = save_editor_config(path, defaults, draft);
+  CHECK(SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL));
+  CHECK(!saved && read() == original);
+  draft.settings.scale = 5.0f;
+  CHECK(!save_editor_config(path, defaults, draft));
+  CHECK(read() == original);
+  return 0;
+}
+
 std::vector<std::string> warnings;
 std::vector<std::string> updates;
 
@@ -187,6 +302,9 @@ int main() {
   } cleanup{folder};
 
   const auto ini = folder / "settings.ini";
+  if (const auto result = test_editor_save(folder)) {
+    return result;
+  }
   if (const auto result = test_live_diagnostics(ini)) {
     return result;
   }

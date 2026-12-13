@@ -62,6 +62,9 @@ class LiveConfig {
 public:
   LiveConfig(std::wstring path, const Config& initial, LogCallback logger = nullptr);
   LiveSettings poll(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+  void request_reload() noexcept {
+    next_check_ = {};
+  }
 
 private:
   std::wstring path_;

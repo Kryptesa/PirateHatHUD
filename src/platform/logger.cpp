@@ -1,7 +1,10 @@
 #include "platform/logger.hpp"
 #include <windows.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <chrono>
+#include <climits>
+#include <cstring>
 #include <filesystem>
 #include <iomanip>
 #include <mutex>
@@ -28,6 +31,9 @@ void close_file() {
     CloseHandle(g_file);
     g_file = INVALID_HANDLE_VALUE;
   }
+
+  g_current.clear();
+  g_size = 0;
 }
 
 bool owned_name(const std::wstring& name) {
@@ -107,7 +113,6 @@ bool rotate() {
 
     if (g_file != INVALID_HANDLE_VALUE) {
       g_last_stamp = now;
-      g_size = 0;
 
       if (!prune()) {
         close_file();
@@ -125,31 +130,206 @@ bool rotate() {
 
   return false;
 }
+
+bool apply_level(LogLevel level) {
+  if (g_folder.empty() || level < LogLevel::trace || level > LogLevel::off) {
+    return false;
+  }
+
+  if (level == LogLevel::off) {
+    close_file();
+  } else if (g_file == INVALID_HANDLE_VALUE && !rotate()) {
+    return false;
+  }
+
+  g_config.level = level;
+
+  return true;
+}
+
+std::wstring current_text() {
+  struct Reader {
+    HANDLE file = INVALID_HANDLE_VALUE;
+    ~Reader() {
+      if (file != INVALID_HANDLE_VALUE) {
+        CloseHandle(file);
+      }
+    }
+  } reader;
+  DWORD size = 0;
+  {
+    std::lock_guard lock(g_mutex);
+
+    if (g_file == INVALID_HANDLE_VALUE || !g_size || g_size > INT_MAX) {
+      return {};
+    }
+
+    // Pin the file and its written prefix. Writers can append, rotate and prune during the read.
+    size = static_cast<DWORD>(g_size);
+    reader.file = CreateFileW(
+      g_current.c_str(),
+      GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      nullptr,
+      OPEN_EXISTING,
+      FILE_FLAG_SEQUENTIAL_SCAN,
+      nullptr
+    );
+  }
+
+  if (reader.file == INVALID_HANDLE_VALUE) {
+    return {};
+  }
+
+  std::string bytes(size, '\0');
+  DWORD read = 0;
+
+  if (!ReadFile(reader.file, bytes.data(), size, &read, nullptr) || read != size) {
+    return {};
+  }
+
+  const int length = static_cast<int>(size);
+  const int count = MultiByteToWideChar(CP_UTF8, 0, bytes.data(), length, nullptr, 0);
+
+  if (!count) {
+    return {};
+  }
+
+  std::wstring text(static_cast<std::size_t>(count), L'\0');
+
+  if (MultiByteToWideChar(CP_UTF8, 0, bytes.data(), length, text.data(), count) != count) {
+    return {};
+  }
+
+  return text;
+}
+
+bool write_clipboard(const std::wstring& text) {
+  const auto size = (text.size() + 1) * sizeof(wchar_t);
+  const auto data = GlobalAlloc(GMEM_MOVEABLE, size);
+
+  if (!data) {
+    return false;
+  }
+
+  auto* buffer = GlobalLock(data);
+
+  if (!buffer) {
+    GlobalFree(data);
+    return false;
+  }
+
+  std::memcpy(buffer, text.c_str(), size);
+  GlobalUnlock(data);
+
+  // EmptyClipboard requires an owner window. Keep ownership separate from the game's HWND.
+  const auto owner = CreateWindowExW(
+    0,
+    L"STATIC",
+    L"",
+    0,
+    0,
+    0,
+    0,
+    0,
+    HWND_MESSAGE,
+    nullptr,
+    GetModuleHandleW(nullptr),
+    nullptr
+  );
+  bool copied = false;
+
+  if (owner) {
+    if (OpenClipboard(owner)) {
+      copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data);
+      CloseClipboard();
+    }
+
+    DestroyWindow(owner);
+  }
+
+  if (!copied) {
+    GlobalFree(data);
+  }
+
+  return copied;
+}
+
+bool show_folder(const std::wstring& folder) {
+  SHELLEXECUTEINFOW action{};
+  action.cbSize = sizeof(action);
+  action.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+  action.lpVerb = L"explore";
+  action.lpFile = folder.c_str();
+  action.nShow = SW_SHOWNORMAL;
+
+  return ShellExecuteExW(&action) != FALSE;
+}
 } // namespace
 
 bool open_log(const std::wstring& folder, const LogConfig& config) {
   std::lock_guard lock(g_mutex);
   close_file();
+  g_folder.clear();
 
   try {
-    g_config = config;
-
-    if (g_config.level == LogLevel::off) {
-      return true;
-    }
-
-    if (!g_config.max_files || g_config.max_file_size < 128) {
+    if (folder.empty() || !config.max_files || config.max_file_size < 128) {
       return false;
     }
 
-    g_folder = folder;
+    g_config = config;
+    g_folder = fs::absolute(folder);
 
-    return rotate();
+    return apply_level(config.level);
   } catch (...) {
     close_file();
 
     return false;
   }
+}
+
+bool set_log_level(LogLevel level) {
+  std::lock_guard lock(g_mutex);
+
+  try {
+    return apply_level(level);
+  } catch (...) {
+    close_file();
+
+    return false;
+  }
+}
+
+bool detail::copy_current_log_to(LogAction copy) {
+  try {
+    const auto text = current_text();
+
+    return copy && !text.empty() && copy(text);
+  } catch (...) {
+    return false;
+  }
+}
+
+bool detail::open_log_folder_with(LogAction open) {
+  try {
+    fs::path folder;
+    {
+      std::lock_guard lock(g_mutex);
+      folder = g_folder;
+    }
+
+    return open && !folder.empty() && fs::is_directory(folder) && open(folder.native());
+  } catch (...) {
+    return false;
+  }
+}
+
+bool copy_current_log() {
+  return detail::copy_current_log_to(write_clipboard);
+}
+
+bool open_log_folder() {
+  return detail::open_log_folder_with(show_folder);
 }
 
 void log(LogLevel level, const char* message) {
@@ -210,5 +390,6 @@ void log(LogLevel level, const char* message) {
 void close_log() {
   std::lock_guard lock(g_mutex);
   close_file();
+  g_folder.clear();
 }
 } // namespace phi

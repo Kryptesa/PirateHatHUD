@@ -40,6 +40,18 @@ std::string read(const fs::path& path) {
 
   return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
+
+std::wstring g_captured;
+
+bool capture(const std::wstring& value) {
+  g_captured = value;
+
+  return true;
+}
+
+bool unavailable(const std::wstring&) {
+  return false;
+}
 } // namespace
 
 int main() {
@@ -150,11 +162,58 @@ int main() {
   CHECK(open_log(folder.wstring(), config));
 
   log(LogLevel::error, "disabled");
-  close_log();
   CHECK(logs(folder) == before);
+  CHECK(!detail::copy_current_log_to(capture));
+  CHECK(g_captured.empty());
+  CHECK(detail::open_log_folder_with(capture));
+  CHECK(g_captured == folder.native());
+  CHECK(!detail::open_log_folder_with(unavailable));
+
+  CHECK(set_log_level(LogLevel::info));
+  CHECK(!detail::copy_current_log_to(capture));
+  log(LogLevel::debug, "hidden");
+  log(LogLevel::info, "enabled");
+  const auto active = logs(folder);
+  CHECK(active.size() == 1 && active != before);
+  CHECK(set_log_level(LogLevel::debug));
+  log(LogLevel::debug, "details \xC3\xA9");
+  CHECK(logs(folder) == active);
+  CHECK(!detail::copy_current_log_to(unavailable));
+  CHECK(detail::copy_current_log_to(capture));
+  CHECK(!g_captured.contains(L"hidden"));
+  CHECK(g_captured.contains(L"[INFO] enabled"));
+  CHECK(g_captured.contains(L"[DEBUG] details \u00e9"));
+
+  log(LogLevel::error, huge.c_str());
+  CHECK(detail::copy_current_log_to(capture));
+  CHECK(g_captured.contains(L"[truncated]"));
+  CHECK(!g_captured.contains(L"enabled"));
+  const auto rotated = logs(folder);
+  CHECK(rotated.size() == 1 && rotated != active);
+
+  CHECK(set_log_level(LogLevel::off));
+  CHECK(fs::file_size(rotated.front()) <= config.max_file_size);
+  log(LogLevel::error, "ignored");
+  CHECK(!detail::copy_current_log_to(capture));
+  CHECK(logs(folder) == rotated);
+  CHECK(set_log_level(LogLevel::warn));
+  log(LogLevel::info, "filtered");
+  log(LogLevel::warn, "resumed");
+  CHECK(detail::copy_current_log_to(capture));
+  CHECK(!g_captured.contains(L"filtered"));
+  CHECK(!g_captured.contains(L"[truncated]"));
+  CHECK(g_captured.contains(L"[WARN] resumed"));
+  CHECK(logs(folder).size() == 1 && logs(folder) != rotated);
+  close_log();
+  CHECK(!set_log_level(LogLevel::info));
+  CHECK(!detail::open_log_folder_with(capture));
+  CHECK(!detail::copy_current_log_to(capture));
 
   config.level = LogLevel::info;
   CHECK(!open_log((folder / "missing").wstring(), config));
+  CHECK(!set_log_level(LogLevel::debug));
+  CHECK(!detail::open_log_folder_with(capture));
+  CHECK(!detail::copy_current_log_to(capture));
 
   log(LogLevel::error, "safe after failure");
   CHECK(open_log(folder.wstring(), config));
