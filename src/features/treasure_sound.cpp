@@ -2,8 +2,13 @@
 
 namespace phi {
 TreasureSound::TreasureSound(bool enabled, int cooldown_ms)
-  : enabled_(enabled),
-    cooldown_(cooldown_ms < 0 ? 1000 : cooldown_ms) {}
+  : enabled_(enabled) {
+  set_cooldown(cooldown_ms);
+}
+
+void TreasureSound::set_cooldown(int cooldown_ms) {
+  cooldown_ = std::chrono::milliseconds(cooldown_ms < 0 ? 1000 : cooldown_ms);
+}
 
 bool TreasureSound::update(
   TreasureState treasure,

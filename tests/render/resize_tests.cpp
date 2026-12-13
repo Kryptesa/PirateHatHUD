@@ -72,12 +72,14 @@ int check_submission_burst(
   CHECK(SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence))));
   CHECK(SUCCEEDED(queue->Wait(gate.fence.Get(), 1)));
   const phi::HudState hud{true, 0, 0, 1.0f};
+  const phi::HudState edited{true, 16, -8, 0.5f};
   const auto previous_skips = log_count("GPU ring busy");
 
   // Deliberately reuse one backbuffer with no Present and no GPU completion.
+  // Alternate position and scale while prior SDR or scRGB frames are still in flight.
   // Every submission must have independent allocator/list and ImGui resources.
   for (int i = 0; i < 16; ++i) {
-    CHECK(renderer.render(swap, hud, space));
+    CHECK(renderer.render(swap, i % 2 == 0 ? hud : edited, space));
   }
   CHECK(!renderer.render(swap, hud, space));
   CHECK(!renderer.render(swap, hud, space));

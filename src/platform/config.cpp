@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <cwchar>
 #include <cerrno>
+#include <climits>
 #include <utility>
 #include <cmath>
 #include <optional>
@@ -9,10 +10,15 @@
 namespace phi {
 
 namespace {
-std::optional<int> read_sound_volume(const std::wstring& path) {
+std::optional<int> read_integer(
+  const std::wstring& path,
+  const wchar_t* section,
+  const wchar_t* key,
+  int minimum = INT_MIN,
+  int maximum = INT_MAX
+) {
   wchar_t value[32]{};
-  const auto length =
-    GetPrivateProfileStringW(L"sound", L"volume_percent", L"", value, 32, path.c_str());
+  const auto length = GetPrivateProfileStringW(section, key, L"", value, 32, path.c_str());
   wchar_t* end = nullptr;
   errno = 0;
   const auto parsed = std::wcstol(value, &end, 10);
@@ -22,12 +28,42 @@ std::optional<int> read_sound_volume(const std::wstring& path) {
     end == value ||
     *end ||
     errno == ERANGE ||
-    parsed < 0 ||
-    parsed > 100
+    parsed < minimum ||
+    parsed > maximum
   ) {
     return {};
   }
   return static_cast<int>(parsed);
+}
+
+std::optional<bool>
+read_flag(const std::wstring& path, const wchar_t* section, const wchar_t* key) {
+  wchar_t value[8]{};
+  const auto length = GetPrivateProfileStringW(section, key, L"", value, 8, path.c_str());
+  if (length != 1 || (value[0] != L'0' && value[0] != L'1')) {
+    return {};
+  }
+  return value[0] == L'1';
+}
+
+// Missing or invalid fields keep the startup default or the last valid live value.
+template <typename Settings> void read_hud_settings(const std::wstring& path, Settings& settings) {
+  settings.force_show = read_flag(path, L"indicator", L"force_show").value_or(settings.force_show);
+  settings.x = read_integer(path, L"indicator", L"x").value_or(settings.x);
+  settings.y = read_integer(path, L"indicator", L"y").value_or(settings.y);
+  if (const auto scale = read_integer(path, L"indicator", L"scale_percent", 25, 400)) {
+    settings.scale = *scale / 100.0f;
+  }
+  settings.show_delay_ms =
+    read_integer(path, L"indicator", L"show_delay_ms", 0, 60000).value_or(settings.show_delay_ms);
+}
+
+template <typename Settings>
+void read_sound_settings(const std::wstring& path, Settings& settings) {
+  settings.sound_cooldown_ms =
+    read_integer(path, L"sound", L"cooldown_ms", 0, 60000).value_or(settings.sound_cooldown_ms);
+  settings.sound_volume_percent =
+    read_integer(path, L"sound", L"volume_percent", 0, 100).value_or(settings.sound_volume_percent);
 }
 
 std::optional<float> read_treasure_radius(const std::wstring& path) {
@@ -54,19 +90,16 @@ std::optional<float> read_treasure_radius(const std::wstring& path) {
 
 std::optional<TreasureRangeSettings>
 read_treasure_range(const std::wstring& path, TreasureRangeSettings previous) {
-  wchar_t enabled[8]{};
-  const auto length =
-    GetPrivateProfileStringW(L"treasure", L"enabled", L"", enabled, 8, path.c_str());
-  if (length != 1 || (enabled[0] != L'0' && enabled[0] != L'1')) {
+  const auto enabled = read_flag(path, L"treasure", L"enabled");
+  if (!enabled) {
     return {};
   }
-  const bool active = enabled[0] == L'1';
   const auto radius = read_treasure_radius(path);
-  if (active && !radius) {
+  if (*enabled && !radius) {
     return {};
   }
   // Startup-disabled sessions do not need a valid override radius.
-  return TreasureRangeSettings{active, radius.value_or(previous.radius)};
+  return TreasureRangeSettings{*enabled, radius.value_or(previous.radius)};
 }
 
 HotkeyBinding read_hotkey(const std::wstring& path, const wchar_t* name, HotkeyBinding fallback) {
@@ -87,49 +120,14 @@ Config read_config(const std::wstring& path) {
   Config config = defaults;
   config.treasure_range =
     read_treasure_range(path, defaults.treasure_range).value_or(defaults.treasure_range);
-  config.x = GetPrivateProfileIntW(L"indicator", L"x", config.x, path.c_str());
-  config.y = GetPrivateProfileIntW(L"indicator", L"y", config.y, path.c_str());
-  config.scale = GetPrivateProfileIntW(
-                   L"indicator",
-                   L"scale_percent",
-                   static_cast<int>(defaults.scale * 100),
-                   path.c_str()
-                 ) /
-    100.0f;
-
-  if (config.scale < 0.25f || config.scale > 4.0f) {
-    config.scale = defaults.scale;
-  }
-
   config.enabled =
     GetPrivateProfileIntW(L"indicator", L"enabled", defaults.enabled, path.c_str()) != 0;
-  wchar_t show_icon[8]{};
-  const auto show_icon_length =
-    GetPrivateProfileStringW(L"indicator", L"show_icon", L"", show_icon, 8, path.c_str());
-  if (show_icon_length == 1 && (show_icon[0] == L'0' || show_icon[0] == L'1')) {
-    config.show_icon = show_icon[0] == L'1';
-  }
-  config.force_show =
-    GetPrivateProfileIntW(L"indicator", L"force_show", defaults.force_show, path.c_str()) != 0;
-  config.show_delay_ms = static_cast<int>(
-    GetPrivateProfileIntW(L"indicator", L"show_delay_ms", defaults.show_delay_ms, path.c_str())
-  );
-
-  if (config.show_delay_ms < 0 || config.show_delay_ms > 60000) {
-    config.show_delay_ms = defaults.show_delay_ms;
-  }
+  config.show_icon = read_flag(path, L"indicator", L"show_icon").value_or(defaults.show_icon);
+  read_hud_settings(path, config);
 
   config.sound_enabled =
     GetPrivateProfileIntW(L"sound", L"enabled", defaults.sound_enabled, path.c_str()) != 0;
-  config.sound_cooldown_ms = static_cast<int>(
-    GetPrivateProfileIntW(L"sound", L"cooldown_ms", defaults.sound_cooldown_ms, path.c_str())
-  );
-
-  if (config.sound_cooldown_ms < 0 || config.sound_cooldown_ms > 60000) {
-    config.sound_cooldown_ms = defaults.sound_cooldown_ms;
-  }
-
-  config.sound_volume_percent = read_sound_volume(path).value_or(defaults.sound_volume_percent);
+  read_sound_settings(path, config);
 
   config.toggle_hotkey = read_hotkey(path, L"toggle", defaults.toggle_hotkey);
   config.unload_hotkey = read_hotkey(path, L"unload", defaults.unload_hotkey);
@@ -163,9 +161,10 @@ Config read_config(const std::wstring& path) {
 
 LiveConfig::LiveConfig(std::wstring path, const Config& initial)
   : path_(std::move(path)),
+    show_icon_(initial.show_icon),
     sound_enabled_(initial.sound_enabled),
     range_enabled_(initial.treasure_range.enabled),
-    settings_{initial.sound_volume_percent, initial.treasure_range.radius} {}
+    settings_(live_settings(initial)) {}
 
 LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point now) {
   if (now < next_check_) {
@@ -174,9 +173,11 @@ LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point now) {
   next_check_ = now + std::chrono::seconds(1);
 
   // Editors can preserve both size and write time, or briefly leave a partial INI.
+  if (show_icon_) {
+    read_hud_settings(path_, settings_);
+  }
   if (sound_enabled_) {
-    settings_.sound_volume_percent =
-      read_sound_volume(path_).value_or(settings_.sound_volume_percent);
+    read_sound_settings(path_, settings_);
   }
   if (range_enabled_) {
     settings_.treasure_radius = read_treasure_radius(path_).value_or(settings_.treasure_radius);

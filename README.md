@@ -29,8 +29,9 @@ behind when it is later uninstalled. If that happens, check `bin64` for `PirateH
 
 ## Settings and hotkeys
 
-Edit `PirateHatHUD.ini` next to the ASI. Notification volume and treasure radius
-apply during gameplay; other settings require restarting the game.
+Edit `PirateHatHUD.ini` next to the ASI. Save the file during gameplay to adjust
+the icon, sound and optional hat radius. The table below lists which settings
+require a restart.
 
 ```ini
 [indicator]
@@ -68,13 +69,13 @@ next game launch. **Live** means saved edits apply without restarting.
 | --- | --- | --- | --- |
 | `indicator.enabled` | `1` | Initial icon/sound state: `0` off, `1` on. The toggle hotkey changes it during play. | Restart |
 | `indicator.show_icon` | `1` | Allow the icon: `0` hides it independently of sound and skips PNG loading and graphics hooks, `1` allows normal display. `force_show` and F9 do not override `0`. | Restart |
-| `indicator.force_show` | `0` | Test icon without hat/treasure detection: `0` off, `1` on. Still hidden in menus and when the minimap is hidden. | Restart |
-| `indicator.x` | `350` | Horizontal position in pixels from the left edge. | Restart |
-| `indicator.y` | `-310` | Vertical position in pixels: negative counts up from the bottom; zero or positive counts from the top. | Restart |
-| `indicator.scale_percent` | `100` | Icon size: 25-400 percent. At 100, the icon is 56 × 56 pixels. | Restart |
-| `indicator.show_delay_ms` | `1000` | Icon return delay after the minimap appears and menus close: 0-60000 ms. Zero removes the delay. | Restart |
+| `indicator.force_show` | `0` | Test icon without hat/treasure detection: `0` off, `1` on. Still hidden in menus and when the minimap is hidden. | Live, about 1 second |
+| `indicator.x` | `350` | Horizontal position in pixels from the left edge. | Live, about 1 second |
+| `indicator.y` | `-310` | Vertical position in pixels: negative counts up from the bottom; zero or positive counts from the top. | Live, about 1 second |
+| `indicator.scale_percent` | `100` | Icon size: 25-400 percent. At 100, the icon is 56 × 56 pixels. | Live, about 1 second |
+| `indicator.show_delay_ms` | `1000` | Icon return delay after the minimap appears and menus close: 0-60000 ms. Zero removes the delay. | Live, about 1 second |
 | `sound.enabled` | `1` | Treasure notifications: `0` off, `1` on. | Restart |
-| `sound.cooldown_ms` | `1000` | Minimum interval between notifications: 0-60000 ms. | Restart |
+| `sound.cooldown_ms` | `1000` | Minimum interval between notifications: 0-60000 ms. | Live, about 1 second |
 | `sound.volume_percent` | `100` | Additional volume after game master/effects scaling: 0-100 percent. Zero mutes; 50 halves amplitude. | Live, about 1 second |
 | `treasure.enabled` | `0` | Optional hat range override: `0` off, `1` on. When off at startup, no radius lookup, write or settings polling occurs. | Restart |
 | `treasure.radius` | `15` | Hat detection radius: 1-1000 meters; decimals allowed. For example, 30 doubles the stock range. | Live, about 2 seconds, if enabled at startup |
@@ -84,7 +85,21 @@ next game launch. **Live** means saved edits apply without restarting.
 | `logging.max_file_size_mb` | `5` | Maximum size of one log file: 1-100 MB. Logs also rotate at startup. | Restart |
 | `logging.max_files` | `3` | Total log files to keep, including the current file: 1-20. | Restart |
 
-The default icon position was chosen for 2560 × 1440. Adjust it for your HUD as needed.
+### Preview and position the icon
+
+1. Start the game with `show_icon=1`. Load a save, close menus and keep the minimap visible.
+2. Set `force_show=1` in the INI and save. If you turned the mod off with F9, turn it back on.
+3. Edit `x`, `y` and `scale_percent` together. Save to see the new placement in about a second.
+   For example, `x=100`, `y=-80` and `scale_percent=150` place an 84 × 84 pixel icon
+   100 pixels from the left and 80 pixels above the bottom.
+4. Save `force_show=0` to return to normal detection.
+
+Saving the INI preserves the F9 toggle. Changing `show_delay_ms` adjusts a pending
+wait from the moment the interface became available. A longer delay will not hide
+an icon that has already returned. The default position targets 2560 × 1440.
+
+### Sound and detection range
+
 To keep treasure sounds without an icon, set `[indicator] show_icon=0`, keep
 `[indicator] enabled=1` and `[sound] enabled=1`, then restart the game. F9 still
 toggles notifications; the icon stays hidden. Existing INIs without `show_icon`
@@ -92,11 +107,12 @@ keep the icon enabled by default.
 
 At startup, a missing or invalid `volume_percent` defaults to 100. A missing or
 invalid `radius` keeps the range override off for that session.
-During play, the mod checks each enabled feature's setting about once a second,
+During play, the mod checks each enabled feature's settings about once a second,
 even if the file size and modification time stay the same. A missing or invalid
-value keeps its last valid setting while the other can still update.
+field keeps its last valid value while other edits still apply.
 Setting notification volume to zero stops current playback. Other volume changes
-apply to the next notification.
+apply to the next notification. Cooldown edits use the time of the last audible
+request and never trigger a notification on their own.
 
 The range override changes the hat's native detection, including its feather effect,
 and still requires wearing the hat. It works independently of the icon and sound.
@@ -185,8 +201,8 @@ An invalid custom WAV disables sound only and writes a warning to the log.
 
 ## Troubleshooting
 
-If you don't see the icon, set `show_icon=1` and try `force_show=1`, restart the game,
-and load a save.
+If the game started with `show_icon=0`, set it to `1` and restart the game.
+Load a save, set `force_show=1` and save the INI.
 Make sure the minimap is on, close any menus, wait a second, and try F9.
 If that works, set `force_show=0` and test again with the Pirate King Hat near treasure.
 

@@ -1,9 +1,9 @@
 # PirateHatHUD roadmap
 
-Start with configuration in 1.2.11. The live HUD settings planned for 1.3.0 build on
-the same INI reader. Keep each stage in a focused commit with regression tests.
+## 1.3.0 — Refactoring, fixes and live configuration
 
-## 1.2.11 — Refactoring and fixes
+Ship all five stages together in one update from 1.2.10. Keep each stage in a
+focused commit with regression tests.
 
 ### 1. Configuration
 
@@ -38,15 +38,13 @@ the same INI reader. Keep each stage in a focused commit with regression tests.
 - [x] Resolve the shared UI root slot once per session. Keep live object validation
   and layout selection independent for the minimap and menu observers.
 
-## 1.3.0 — Live configuration
-
 ### 4. Apply saved INI edits during gameplay
 
-- [ ] Extend `LiveConfig` to apply the HUD and sound settings listed below.
-- [ ] Apply position and scale together in one HUD snapshot. Verify both SDR and HDR.
-- [ ] Allow live preview through `force_show` while respecting F9, `show_icon`,
+- [x] Extend `LiveConfig` to apply the HUD and sound settings listed below.
+- [x] Apply position and scale together in one HUD snapshot. Verify SDR and scRGB with WARP.
+- [x] Allow live preview through `force_show` while respecting F9, `show_icon`,
   menu visibility and minimap visibility.
-- [ ] Verify that editing the INI preserves the current F9 toggle state.
+- [x] Verify that editing the INI preserves the current F9 toggle state.
 
 | INI setting | 1.2.10 | 1.3.0 target |
 | --- | --- | --- |
@@ -77,11 +75,12 @@ hotkeys, intercepting input or opening an in-game menu.
 - [ ] Update `README.md` and `config.ini` comments to explain live settings,
   preview steps, startup-only settings and PNG fallback.
 
-## Validation for each release
+## 1.3.0 validation
 
 - [ ] Build Release and run formatting checks, `architecture-check` and CTest.
 - [ ] Verify normal treasure detection, `force_show=1`, menu and minimap transitions,
   F9 toggle and F10 shutdown in game.
+- [ ] Check visible icon placement and live scale changes in SDR and HDR in game.
 - [ ] Check sound suppression and recovery, live INI edits, and radius restoration
   on shutdown when the override is enabled and still owned.
 - [ ] Record the game version, graphics settings, relevant logs and outstanding checks.

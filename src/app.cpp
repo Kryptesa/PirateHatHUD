@@ -24,6 +24,10 @@ struct ExitState {
   bool retain = false;
 };
 
+IndicatorSettings indicator_settings(const LiveSettings& settings) {
+  return {settings.force_show, settings.x, settings.y, settings.scale, settings.show_delay_ms};
+}
+
 void report_exception(const char* message) noexcept {
   try {
     log(LogLevel::error, message);
@@ -61,14 +65,7 @@ class AppSession {
 public:
   AppSession(const Config& config, ExitState& exit)
     : exit_(exit),
-      indicator_(
-        config.force_show,
-        config.x,
-        config.y,
-        config.scale,
-        config.show_delay_ms,
-        config.show_icon
-      ),
+      indicator_(indicator_settings(live_settings(config)), config.show_icon),
       sound_policy_(config.sound_enabled, config.sound_cooldown_ms),
       enabled_(config.enabled),
       observer_(log),
@@ -83,6 +80,7 @@ public:
 
   void run(const Config& config, const std::wstring& folder, const std::wstring& config_path) {
     LiveConfig live_config(config_path, config);
+    auto applied = live_settings(config);
     const bool sound_ready = config.sound_enabled && prepare_sound(folder);
 
     subscribe_observers();
@@ -97,6 +95,12 @@ public:
 
     for (;;) {
       const auto settings = live_config.poll();
+      if (settings != applied) {
+        indicator_.set_settings(indicator_settings(settings));
+        sound_policy_.set_cooldown(settings.sound_cooldown_ms);
+        applied = settings;
+      }
+
       if (config.treasure_range.enabled) {
         treasure_range_.poll(settings.treasure_radius);
       }

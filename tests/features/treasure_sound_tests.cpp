@@ -81,6 +81,16 @@ int main() {
   CHECK(!timed.update(TreasureState::inactive, audible, t + 1s));
   CHECK(timed.update(TreasureState::active, audible, t + 1s)); // Exact boundary is allowed.
 
+  TreasureSound live;
+  CHECK(live.update(TreasureState::active, audible, t));
+  live.set_cooldown(2000);
+  CHECK(!live.update(TreasureState::inactive, audible, t + 1s));
+  CHECK(!live.update(TreasureState::active, audible, t + 1s));
+  live.set_cooldown(500);
+  CHECK(!live.update(TreasureState::active, audible, t + 1100ms));
+  CHECK(!live.update(TreasureState::inactive, audible, t + 1200ms));
+  CHECK(live.update(TreasureState::active, audible, t + 1300ms));
+
   TreasureSound disabled(false, 0);
   CHECK(!disabled.update(TreasureState::inactive, audible, t));
   CHECK(!disabled.update(TreasureState::active, audible, t));

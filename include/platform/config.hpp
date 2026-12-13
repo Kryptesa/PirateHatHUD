@@ -34,7 +34,27 @@ Config read_config(const std::wstring& path);
 struct LiveSettings {
   int sound_volume_percent;
   float treasure_radius;
+  bool force_show;
+  int x;
+  int y;
+  float scale;
+  int show_delay_ms;
+  int sound_cooldown_ms;
+  bool operator==(const LiveSettings&) const = default;
 };
+
+inline LiveSettings live_settings(const Config& config) {
+  return {
+    config.sound_volume_percent,
+    config.treasure_range.radius,
+    config.force_show,
+    config.x,
+    config.y,
+    config.scale,
+    config.show_delay_ms,
+    config.sound_cooldown_ms
+  };
+}
 
 // Poll on the owner thread. Only features enabled at startup reload their settings.
 class LiveConfig {
@@ -44,6 +64,7 @@ public:
 
 private:
   std::wstring path_;
+  bool show_icon_ = false;
   bool sound_enabled_ = false;
   bool range_enabled_ = false;
   LiveSettings settings_;

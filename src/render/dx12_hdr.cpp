@@ -1,4 +1,5 @@
 #include "render/dx12_renderer.hpp"
+#include "render/icon_rect.hpp"
 
 namespace phi::render {
 
@@ -90,19 +91,17 @@ void Dx12Renderer::draw_hdr(
     return;
   }
 
-  const float size = 56.0f * hud.scale;
-  const float x = static_cast<float>(hud.x);
-  const float y = hud.y < 0 ? static_cast<float>(height) + hud.y - size : static_cast<float>(hud.y);
+  const auto pixels = icon_rect(hud, static_cast<float>(height));
 
   struct Constants {
     float rect[4];
     UINT mode;
   } constants{
     {
-      2 * x / width - 1,
-      1 - 2 * y / height,
-      2 * (x + size) / width - 1,
-      1 - 2 * (y + size) / height,
+      2 * pixels.left / width - 1,
+      1 - 2 * pixels.top / height,
+      2 * pixels.right / width - 1,
+      1 - 2 * pixels.bottom / height,
     },
     color_space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ? 1u : 2u
   };

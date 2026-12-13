@@ -11,6 +11,7 @@
 #include "platform/logger.hpp"
 #include "platform/sound.hpp"
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -41,7 +42,7 @@ struct Scenario {
   bool shared_ui_location = false;
   phi::Signal<phi::MinimapStateChanged>* minimap_signal = nullptr;
   unsigned minimap_subscriber_calls = 0;
-  bool hud_visible = false;
+  phi::HudState hud;
   HudPublications hud_publications;
   phi::MinimapState minimap_state = phi::MinimapState::visible;
   bool force_show = false;
@@ -52,7 +53,7 @@ struct Scenario {
   int sound_volume_percent = 100;
   phi::TreasureRangeSettings treasure_range;
   std::wstring live_config_path;
-  std::vector<phi::LiveSettings> live_settings;
+  void (*edit_settings)(phi::LiveSettings&, unsigned poll) = nullptr;
   unsigned live_config_polls = 0;
   std::vector<float> applied_radii;
   bool foreground = true;
@@ -336,14 +337,14 @@ void log(LogLevel, const char* message) {
 }
 
 LiveConfig::LiveConfig(std::wstring path, const Config& initial)
-  : settings_{initial.sound_volume_percent, initial.treasure_range.radius} {
+  : settings_(live_settings(initial)) {
   scenario.live_config_path = std::move(path);
 }
 
 LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point) {
-  const auto index = scenario.live_config_polls++;
-  if (index < scenario.live_settings.size()) {
-    settings_ = scenario.live_settings[index];
+  ++scenario.live_config_polls;
+  if (scenario.edit_settings) {
+    scenario.edit_settings(settings_, scenario.live_config_polls);
   }
   return settings_;
 }
@@ -422,7 +423,7 @@ bool prepare_overlay_icon(const wchar_t* path) {
 
 void set_overlay_hud(const HudState& hud) {
   step("hud");
-  scenario.hud_visible = hud.visible;
+  scenario.hud = hud;
   scenario.hud_publications.emplace_back(scenario.polls, hud.visible);
 }
 
@@ -526,7 +527,7 @@ int main() {
   scenario = {};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.cleanup_order_valid);
-  CHECK(scenario.hud_visible);
+  CHECK(scenario.hud.visible);
   for (const auto* prefix : {"Build: source=", "Windows version: ", "Mod settings: "}) {
     CHECK(std::ranges::any_of(scenario.messages, [prefix](const auto& message) {
       return message.starts_with(prefix);
@@ -578,13 +579,16 @@ int main() {
   scenario = {};
   scenario.enabled = false;
   scenario.sound_enabled = false;
-  scenario.live_settings = {{100, 30}, {100, 40}, {100, 50}};
+  const auto edit_radius = [](phi::LiveSettings& settings, unsigned poll) {
+    settings.treasure_radius = std::array{30.0f, 40.0f, 50.0f}.at(poll - 1);
+  };
+  scenario.edit_settings = edit_radius;
   scenario.treasure_states =
     {phi::TreasureState::inactive, phi::TreasureState::inactive, phi::TreasureState::inactive};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.applied_radii.empty());
   CHECK(!has("audio_volume_start") && !has("audio_volume_poll"));
-  CHECK(!scenario.hud_visible && !has("sound_play"));
+  CHECK(!scenario.hud.visible && !has("sound_play"));
   CHECK(scenario.hud_publications == HudPublications({{0, false}}));
   CHECK(before("range_stop", "observer_stop"));
 
@@ -592,14 +596,14 @@ int main() {
   scenario.enabled = false;
   scenario.sound_enabled = false;
   scenario.treasure_range = {true, 30};
-  scenario.live_settings = {{100, 30}, {100, 40}, {100, 50}};
+  scenario.edit_settings = edit_radius;
   scenario.treasure_states =
     {phi::TreasureState::inactive, phi::TreasureState::inactive, phi::TreasureState::inactive};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.applied_radii == std::vector<float>({30, 40, 50}));
   CHECK(before("range_poll", "poll"));
   CHECK(scenario.live_config_polls == 3);
-  CHECK(!scenario.hud_visible && !has("sound_play"));
+  CHECK(!scenario.hud.visible && !has("sound_play"));
   CHECK(before("range_stop", "observer_stop"));
 
   scenario = {};
@@ -628,11 +632,76 @@ int main() {
     scenario.hud_publications == HudPublications({{0, false}, {1, true}, {3, false}, {5, true}})
   );
 
+  // A single edit moves and scales the visible icon without replaying the notification.
+  scenario = {};
+  scenario.sound_cooldown_ms = 0;
+  scenario.treasure_states.assign(4, phi::TreasureState::active);
+  scenario.edit_settings = [](phi::LiveSettings& settings, unsigned poll) {
+    if (poll == 2) {
+      settings.x = 123;
+      settings.y = -456;
+      settings.scale = 1.5f;
+    }
+  };
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.hud_publications == HudPublications({{0, false}, {1, true}, {2, true}}));
+  CHECK((scenario.hud == phi::HudState{true, 123, -456, 1.5f}));
+  CHECK(scenario.sound_play_polls == std::vector<unsigned>{1});
+
+  // F9 stays off across a preview edit. The preview never counts as a detection.
+  const auto edit_preview = [](phi::LiveSettings& settings, unsigned poll) {
+    settings.force_show = poll >= 2 && poll < 5;
+  };
+  scenario = {};
+  scenario.treasure_states.assign(6, phi::TreasureState::inactive);
+  scenario.edit_settings = edit_preview;
+  scenario.toggle_polls = {1, 3};
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.hud_publications == HudPublications({{0, false}, {3, true}, {5, false}}));
+  CHECK(!has("sound_play"));
+
+  struct PreviewGate {
+    phi::MenuState menu = phi::MenuState::closed;
+    phi::MinimapState minimap = phi::MinimapState::visible;
+    bool show_icon = true;
+  };
+  for (const auto gate : {
+         PreviewGate{.menu = phi::MenuState::open},
+         PreviewGate{.menu = phi::MenuState::unknown},
+         PreviewGate{.minimap = phi::MinimapState::hidden},
+         PreviewGate{.minimap = phi::MinimapState::unknown},
+         PreviewGate{.show_icon = false},
+       }) {
+    scenario = {};
+    scenario.treasure_states.assign(4, phi::TreasureState::inactive);
+    scenario.edit_settings = edit_preview;
+    scenario.menu_state = gate.menu;
+    scenario.minimap_state = gate.minimap;
+    scenario.show_icon = gate.show_icon;
+    CHECK(run() == AppExitDisposition::unload_allowed);
+    CHECK(!has("sound_play"));
+    if (scenario.show_icon) {
+      CHECK(scenario.hud_publications == HudPublications({{0, false}}));
+    } else {
+      CHECK(!has("hud") && !has("overlay_start"));
+    }
+  }
+
+  // Shorten a pending wait, then extend the delay without hiding an already visible HUD.
+  scenario = {};
+  scenario.treasure_states.assign(5, phi::TreasureState::active);
+  scenario.edit_settings = [](phi::LiveSettings& settings, unsigned poll) {
+    settings.show_delay_ms = poll == 3 ? 0 : 60000;
+  };
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.hud_publications == HudPublications({{0, false}, {3, true}}));
+  CHECK(scenario.sound_play_polls == std::vector<unsigned>{1});
+
   scenario = {};
   scenario.sound_enabled = false;
   scenario.treasure_states = {phi::TreasureState::active, phi::TreasureState::active};
   CHECK(run() == AppExitDisposition::unload_allowed);
-  CHECK(scenario.hud_visible);
+  CHECK(scenario.hud.visible);
   CHECK(!has("sound_prepare") && !has("audio_volume_start"));
   CHECK(!has("audio_volume_poll") && !has("audio_volume_state"));
   CHECK(!has("foreground") && !has("sound_play") && !has("sound_stop"));
@@ -647,7 +716,7 @@ int main() {
       {phi::TreasureState::active, phi::TreasureState::active, phi::TreasureState::active};
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(!has("icon") && !has("overlay_start") && !has("set_logger") && !has("hud"));
-    CHECK(!has("clear_logger") && !scenario.hud_visible);
+    CHECK(!has("clear_logger") && !scenario.hud.visible);
     CHECK(has("observer_start") && has("minimap_start") && has("menu_start"));
     CHECK(has("audio_volume_start") && scenario.sound_gains == std::vector<float>{1.0f});
     CHECK(scenario.cleanup_order_valid);
@@ -665,7 +734,7 @@ int main() {
   };
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.sound_play_polls == std::vector<unsigned>{4});
-  CHECK(!scenario.hud_visible && !has("overlay_start"));
+  CHECK(!scenario.hud.visible && !has("overlay_start"));
   CHECK(has("hotkeys_stop") && scenario.cleanup_order_valid);
 
   scenario = {};
@@ -698,7 +767,10 @@ int main() {
 
   scenario = {};
   scenario.treasure_range = {true, 15};
-  scenario.live_settings = {{0, 20}, {50, 30}, {0, 40}, {100, 50}};
+  scenario.edit_settings = [](phi::LiveSettings& settings, unsigned poll) {
+    settings.treasure_radius = std::array{20.0f, 30.0f, 40.0f, 50.0f}.at(poll - 1);
+    settings.sound_volume_percent = std::array{0, 50, 0, 100}.at(poll - 1);
+  };
   scenario.treasure_states = {
     phi::TreasureState::inactive,
     phi::TreasureState::active,
@@ -711,6 +783,29 @@ int main() {
   CHECK(scenario.applied_radii == std::vector<float>({20, 30, 40, 50}));
   CHECK(scenario.live_config_polls == 4);
 
+  // An unrelated HUD edit preserves the cooldown. Shortening it allows a new detection.
+  scenario = {};
+  scenario.sound_cooldown_ms = 60000;
+  scenario.treasure_states = {
+    phi::TreasureState::active,
+    phi::TreasureState::inactive,
+    phi::TreasureState::active,
+    phi::TreasureState::active,
+    phi::TreasureState::inactive,
+    phi::TreasureState::active,
+    phi::TreasureState::active
+  };
+  scenario.edit_settings = [](phi::LiveSettings& settings, unsigned poll) {
+    if (poll == 2) {
+      settings.x = 500;
+    }
+    if (poll == 4) {
+      settings.sound_cooldown_ms = 0;
+    }
+  };
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.sound_play_polls == std::vector<unsigned>({1, 6}));
+
   // The muted first detection is consumed. The next detection can notify immediately.
   const std::vector<phi::TreasureState> muted_then_reactivated = {
     phi::TreasureState::active,
@@ -721,7 +816,9 @@ int main() {
   };
   scenario = {};
   scenario.sound_cooldown_ms = 60000;
-  scenario.live_settings = {{0, 15}, {100, 15}};
+  scenario.edit_settings = [](phi::LiveSettings& settings, unsigned poll) {
+    settings.sound_volume_percent = poll == 1 ? 0 : 100;
+  };
   scenario.treasure_states = muted_then_reactivated;
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.sound_play_polls == std::vector<unsigned>{4});
@@ -790,7 +887,7 @@ int main() {
   scenario.sound_valid = false;
   scenario.treasure_states = {phi::TreasureState::active, phi::TreasureState::active};
   CHECK(run() == AppExitDisposition::unload_allowed);
-  CHECK(has("overlay_start") && has("observer_start") && scenario.hud_visible);
+  CHECK(has("overlay_start") && has("observer_start") && scenario.hud.visible);
   CHECK(has("sound_prepare") && !has("audio_volume_start") && !has("audio_volume_poll"));
   CHECK(!has("audio_volume_state") && !has("sound_play") && !has("sound_stop"));
 
@@ -836,7 +933,7 @@ int main() {
     scenario.minimap_state = state;
     scenario.force_show = true;
     CHECK(run() == AppExitDisposition::unload_allowed);
-    CHECK(!scenario.hud_visible);
+    CHECK(!scenario.hud.visible);
     CHECK(scenario.cleanup_order_valid);
   }
 
@@ -845,7 +942,7 @@ int main() {
     scenario.menu_state = state;
     scenario.force_show = true;
     CHECK(run() == AppExitDisposition::unload_allowed);
-    CHECK(!scenario.hud_visible);
+    CHECK(!scenario.hud.visible);
     CHECK(scenario.cleanup_order_valid);
   }
 

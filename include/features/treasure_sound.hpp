@@ -15,6 +15,8 @@ public:
 
   explicit TreasureSound(bool enabled = true, int cooldown_ms = 1000);
 
+  void set_cooldown(int cooldown_ms);
+
   bool update(
     TreasureState treasure,
     SoundEligibility eligibility,

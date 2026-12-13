@@ -8,7 +8,7 @@
   } while (false)
 
 int main() {
-  phi::TreasureIndicator indicator(false, 123, -45, 1.5f, 0);
+  phi::TreasureIndicator indicator({false, 123, -45, 1.5f, 0});
   indicator.set_menu_state(phi::MenuState::closed);
   indicator.update();
   CHECK(!indicator.hud_state(true).visible);
@@ -52,7 +52,7 @@ int main() {
   CHECK((hud != phi::HudState{true, 123, -44, 1.5f}));
   CHECK((hud != phi::HudState{true, 123, -45, 2.0f}));
 
-  phi::TreasureIndicator forced(true, 0, 0, 1.0f, 0);
+  phi::TreasureIndicator forced({true, 0, 0, 1.0f, 0});
   forced.set_menu_state(phi::MenuState::closed);
   forced.update();
   CHECK(!forced.hud_state(true).visible);
@@ -77,7 +77,7 @@ int main() {
   forced.update();
   CHECK(forced.hud_state(true).visible);
 
-  phi::TreasureIndicator disabled(false, 350, -310, 1.0f, 0);
+  phi::TreasureIndicator disabled({false, 350, -310, 1.0f, 0});
   disabled.set_menu_state(phi::MenuState::closed);
   disabled.set_treasure_state(phi::TreasureState::active);
   disabled.update();
@@ -89,7 +89,7 @@ int main() {
   CHECK(disabled.hud_state(true).visible);
 
   for (bool force_show : {false, true}) {
-    phi::TreasureIndicator hidden(force_show, 123, -45, 1.5f, 0, false);
+    phi::TreasureIndicator hidden({force_show, 123, -45, 1.5f, 0}, false);
     hidden.set_treasure_state(phi::TreasureState::active);
     hidden.set_minimap_state(phi::MinimapState::visible);
     hidden.set_menu_state(phi::MenuState::closed);
@@ -102,8 +102,33 @@ int main() {
   using namespace std::chrono_literals;
   const auto t = Clock::time_point{};
 
+  phi::TreasureIndicator live({false, 350, -310, 1.0f, 1000});
+  live.set_minimap_state(phi::MinimapState::visible);
+  live.set_menu_state(phi::MenuState::closed);
+  live.set_treasure_state(phi::TreasureState::inactive);
+  live.update(t);
+  live.set_settings({true, 40, -80, 2.0f, 500});
+  live.update(t + 499ms);
+  CHECK(!live.hud_state(true).visible);
+  live.update(t + 500ms);
+  CHECK((live.hud_state(true) == phi::HudState{true, 40, -80, 2.0f}));
+  live.set_settings({true, 60, 10, 0.5f, 2000});
+  live.update(t + 501ms);
+  CHECK((live.hud_state(true) == phi::HudState{true, 60, 10, 0.5f}));
+  live.set_menu_state(phi::MenuState::open);
+  live.set_menu_state(phi::MenuState::closed);
+  live.update(t + 1s);
+  CHECK(!live.hud_state(true).visible);
+  live.set_settings({true, 60, 10, 0.5f, 3000});
+  live.update(t + 3s);
+  CHECK(!live.hud_state(true).visible);
+  live.update(t + 4s);
+  CHECK(live.hud_state(true).visible);
+  live.set_settings({false, 60, 10, 0.5f, 3000});
+  CHECK(!live.hud_state(true).visible);
+
   for (bool menu_first : {false, true}) {
-    phi::TreasureIndicator timed(true, 0, 0, 1);
+    phi::TreasureIndicator timed({true, 0, 0, 1});
     timed.update(t);
     CHECK(!timed.hud_state(true).visible);
 

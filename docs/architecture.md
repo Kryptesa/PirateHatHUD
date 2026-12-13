@@ -102,12 +102,13 @@ in the same task, including any constraints passed to delegated agents.
   playback through `platform/sound`.
   App polls one `LiveConfig` on the owner thread before sampling observers. It reads
   the selected INI on the first poll and then at most once per second, even if the
-  file size and write time are unchanged. Only sound and range features enabled at
-  startup reload their respective values. Startup and live reads share parsers.
+  file size and write time are unchanged. The startup values of `show_icon`,
+  `sound.enabled` and `treasure.enabled` independently gate the live HUD, sound
+  and radius fields. Startup and live reads share parsers.
   Each missing or invalid field retains its last valid value until a later poll.
   App passes the radius to the modifier only if the override was enabled at startup.
-  Disabled sessions never scan for or write a radius and never watch
-  its configuration. Zero remains an internal restoration sentinel, not an INI radius.
+  Sessions with the override disabled never scan for or write a radius and never
+  watch its configuration. Zero remains an internal restoration sentinel.
   F9 controls presentation; it does not change the perk radius. F10
   and exception cleanup ask the modifier to restore before observer/graphics shutdown.
   Hotkeys register owner-thread WM_HOTKEY delivery with MOD_NOREPEAT while the game
@@ -362,6 +363,11 @@ The policy keeps independent treasure, minimap and menu states. Hidden/unknown m
 or open/unknown menu immediately cancels return eligibility. When minimap is visible
 and menu closed, update() starts a steady_clock deadline; show_delay_ms defaults to
 1000. No sleeping implements the deadline. force_show bypasses treasure only.
+The application maps each changed configuration snapshot to `IndicatorSettings`
+before the next policy update. Pending waits retain their original start time.
+Once the interface is ready, a delay edit takes effect on the next return.
+The SDR and HDR paths both use `render/icon_rect.hpp` to position the scaled icon
+from one coherent HUD snapshot. Negative Y anchors its bottom edge.
 The startup `show_icon` preference gates HUD visibility independently of mod
 enablement and overrides force_show. Application composition skips icon preparation,
 graphics hook startup and HUD publication when this preference is false. Observation,
@@ -396,6 +402,8 @@ Later, only an observed inactive-to-active transition can request playback.
 Recovery from unknown, unmuting and returning to gameplay do not replay events.
 The cooldown starts when the policy requests audible playback. The policy does
 not consume HUD visibility, show_icon, show_delay_ms or force_show.
+Changing the cooldown preserves the previous request time and detection state.
+The new interval applies to the next activation without replaying earlier ones.
 
 The application tracks whether the WAV player has accepted a play request since
 the last stop. Suppression or shutdown queues one stop for outstanding playback.

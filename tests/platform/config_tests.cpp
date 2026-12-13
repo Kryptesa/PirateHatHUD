@@ -1,6 +1,7 @@
 #include "platform/config.hpp"
 #include <windows.h>
 #include <chrono>
+#include <climits>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -11,6 +12,98 @@
       return __LINE__;                                                                             \
     }                                                                                              \
   } while (false)
+
+int test_live_hud_and_cooldown(const std::filesystem::path& ini) {
+  using namespace phi;
+  using namespace std::chrono_literals;
+  namespace fs = std::filesystem;
+  const auto save = [&](const char* contents) { std::ofstream(ini) << contents; };
+  const auto now = std::chrono::steady_clock::time_point{};
+
+  save(
+    "[indicator]\nenabled=0\nshow_icon=1\nforce_show=0\nx=-40\ny=250\n"
+    "scale_percent=125\nshow_delay_ms=999\n[sound]\nenabled=1\ncooldown_ms=1500\n"
+  );
+  const auto startup = read_config(ini.wstring());
+  CHECK(!startup.enabled && startup.show_icon && startup.sound_enabled);
+  CHECK(!startup.force_show && startup.x == -40 && startup.y == 250);
+  CHECK(
+    startup.scale == 1.25f && startup.show_delay_ms == 999 && startup.sound_cooldown_ms == 1500
+  );
+  LiveConfig live(ini.wstring(), startup);
+  CHECK(live.poll(now) == live_settings(startup));
+
+  // Keep the metadata unchanged and invert all startup gates. F9 does not disable INI edits.
+  const auto stamp = fs::last_write_time(ini);
+  const auto size = fs::file_size(ini);
+  save(
+    "[indicator]\nenabled=1\nshow_icon=0\nforce_show=1\nx=100\ny=-90\n"
+    "scale_percent=400\nshow_delay_ms=250\n[sound]\nenabled=0\ncooldown_ms=2500\n"
+  );
+  fs::last_write_time(ini, stamp);
+  CHECK(fs::file_size(ini) == size && fs::last_write_time(ini) == stamp);
+  CHECK(live.poll(now + 999ms) == live_settings(startup));
+  auto expected = live_settings(startup);
+  expected.force_show = true;
+  expected.x = 100;
+  expected.y = -90;
+  expected.scale = 4.0f;
+  expected.show_delay_ms = 250;
+  expected.sound_cooldown_ms = 2500;
+  CHECK(live.poll(now + 1s) == expected);
+
+  auto next = now + 2s;
+  for (const auto* invalid : {
+         "[indicator]\nforce_show=2\nx=2147483648\ny=-2147483649\nscale_percent=401\n"
+         "show_delay_ms=60001\n[sound]\ncooldown_ms=500junk\n",
+         "[indicator]\nforce_show=01\nx=10junk\ny=5.5\nscale_percent=24\n"
+         "show_delay_ms=-1\n[sound]\ncooldown_ms=1.5\n",
+         "[indicator]\nforce_show=1junk\nx=\ny=-\nscale_percent=150.5\n"
+         "show_delay_ms=20junk\n[sound]\ncooldown_ms=-1\n",
+         "",
+       }) {
+    save(invalid);
+    CHECK(live_settings(read_config(ini.wstring())) == live_settings(Config{}));
+    CHECK(live.poll(next) == expected);
+    next += 1s;
+  }
+
+  // A bad coordinate leaves its previous value while valid edits still apply.
+  save(
+    "[indicator]\nx=invalid\ny=0\nscale_percent=25\nshow_delay_ms=0\n[sound]\ncooldown_ms=60000\n"
+  );
+  expected.y = 0;
+  expected.scale = 0.25f;
+  expected.show_delay_ms = 0;
+  expected.sound_cooldown_ms = 60000;
+  CHECK(live.poll(next) == expected);
+
+  save(
+    "[indicator]\nforce_show=0\nx=-2147483648\ny=2147483647\nscale_percent=25\n"
+    "show_delay_ms=60000\n[sound]\ncooldown_ms=0\n"
+  );
+  expected.force_show = false;
+  expected.x = INT_MIN;
+  expected.y = INT_MAX;
+  expected.show_delay_ms = 60000;
+  expected.sound_cooldown_ms = 0;
+  CHECK(live.poll(next + 1s) == expected);
+  CHECK(live_settings(read_config(ini.wstring())) == expected);
+
+  // Sessions started with the icon or sound off ignore edits for that feature only.
+  auto disabled = startup;
+  disabled.show_icon = false;
+  LiveConfig sound_only(ini.wstring(), disabled);
+  auto unchanged = live_settings(startup);
+  unchanged.sound_cooldown_ms = 0;
+  CHECK(sound_only.poll(now) == unchanged);
+  disabled.show_icon = true;
+  disabled.sound_enabled = false;
+  LiveConfig hud_only(ini.wstring(), disabled);
+  expected.sound_cooldown_ms = startup.sound_cooldown_ms;
+  CHECK(hud_only.poll(now) == expected);
+  return 0;
+}
 
 int main() {
   using namespace phi;
@@ -29,6 +122,10 @@ int main() {
   } cleanup{folder};
 
   const auto ini = folder / "settings.ini";
+  if (const auto result = test_live_hud_and_cooldown(ini)) {
+    return result;
+  }
+
   std::ofstream(ini) << "[logging]\nlevel=DeBuG\nmax_file_size_mb=7\nmax_files=4\n";
   auto settings = read_config(ini.wstring()).logging;
   CHECK(settings.level == LogLevel::debug);
