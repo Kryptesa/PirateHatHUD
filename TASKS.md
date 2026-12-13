@@ -2,8 +2,8 @@
 
 ## 1.3.0 — Refactoring, fixes and live configuration
 
-Ship all five stages together in one update from 1.2.10. Keep each stage in a
-focused commit with regression tests.
+Ship the refactoring, live INI updates and in-game editor together in one update
+from 1.2.10. Keep each stage in focused commits with regression tests.
 
 ### 1. Configuration
 
@@ -62,8 +62,8 @@ focused commit with regression tests.
 | Hotkey bindings | Startup | Startup |
 
 `show_icon` determines whether to load the PNG and install graphics hooks at startup.
-Keep the existing F9 and F10 defaults. Live editing uses the INI without adding
-hotkeys, intercepting input or opening an in-game menu.
+Keep the existing F9 and F10 defaults. Live INI editing remains available even
+when the toggle binding is empty or the graphics hooks are unavailable.
 
 ### 5. Feedback and recovery
 
@@ -75,9 +75,61 @@ hotkeys, intercepting input or opening an in-game menu.
 - [x] Update `README.md` and `config.ini` comments to explain live settings,
   preview steps, startup-only settings and PNG fallback.
 
+### 6. Open the editor with the existing toggle binding
+
+- [ ] Use `hotkeys.toggle` (default F9), including remapped keys, modifiers and
+  mouse buttons. An empty binding disables both gestures. Add no new hotkey.
+- [ ] Toggle the icon and sound on short release. Holding for one second opens
+  or closes the editor once, even when the mod is toggled off. Preserve the
+  toggle state on hold and suppress the following release.
+- [ ] Cancel pending gestures on focus loss. Restore game input and cursor state
+  on close, focus loss and shutdown. Keep the unload binding independent.
+- [ ] Preserve normal toggling when the editor cannot render, including
+  sound-only sessions with `show_icon=0`.
+
+### 7. In-game settings editor (variant C)
+
+- [ ] Use one movable panel with Indicator, Sound, Radius and Diagnostics sections.
+  Limit height to 80% of the screen. Keep the header and action buttons fixed.
+  Scroll the settings with the mouse wheel and show a thin gold scrollbar on overflow.
+- [ ] Preview the icon, drag it to reposition it and allow precise X/Y edits.
+  Preserve negative Y anchoring. Expose scale, return delay, volume, sound
+  cooldown and detection radius. Include a sound test and mark startup-only changes.
+- [ ] Keep edits in a draft. Apply saves changed fields to the active INI.
+  Cancel, Escape and closing without applying discard the draft and revert previews.
+  Reset restores defaults in the draft. Keep preview separate from saved `force_show`.
+- [ ] Preserve comments, unrelated settings and external INI edits. Handle
+  concurrent changes and failed saves without losing the user's draft.
+
+### 8. Diagnostics and logging
+
+- [ ] Add a collapsible Diagnostics section below Radius. Show the current
+  logging mode when collapsed. Offer exactly three choices in the editor.
+
+  | Menu option | `logging.level` | Messages |
+  | --- | --- | --- |
+  | Off | `off` | None |
+  | Normal (default) | `info` | Info, warnings and errors |
+  | Detailed | `debug` | Normal plus diagnostic details |
+
+- [ ] Keep `trace`, `warn` and `error` valid in the INI. Display the exact custom
+  value as read-only status. Preserve it when saving unrelated edits.
+- [ ] Apply a logging mode change without restarting the game. Support turning
+  logging off and back on. Keep existing size and retention limits.
+- [ ] Copy the current session's active log to the clipboard. Follow rotation,
+  handle missing logs and report copy failures. Open the log directory next to
+  the ASI in Explorer. Keep file and clipboard operations off the render thread.
+- [ ] Document the gestures, editor controls, logging modes and INI compatibility
+  in `README.md` and `config.ini`.
+
 ## 1.3.0 validation
 
-- [x] Build Release and run formatting checks, `architecture-check` and CTest.
+- [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
+- [ ] Repeat all automated checks after the editor and diagnostics changes.
+- [ ] Test short taps, sustained holds, rebinding, empty bindings and focus loss.
+  Check cursor recovery, scrolling at 720p, drag positioning and Apply/Cancel/Reset.
+- [ ] Verify all three logging modes, preservation of INI-only levels, clipboard
+  contents before and after rotation, and opening the correct folder in game.
 - [ ] Verify normal treasure detection, `force_show=1`, menu and minimap transitions,
   F9 toggle and F10 shutdown in game.
 - [ ] Check visible icon placement and live scale changes in SDR and HDR in game.
@@ -87,6 +139,5 @@ hotkeys, intercepting input or opening an in-game menu.
 
 ## Future ideas
 
-- In-game settings with drag-to-position editing and an optional user-defined hotkey.
 - Screen-corner anchors for different resolutions and aspect ratios.
 - Configurable icon fade animations.
