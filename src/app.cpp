@@ -28,6 +28,23 @@ IndicatorSettings indicator_settings(const LiveSettings& settings) {
   return {settings.force_show, settings.x, settings.y, settings.scale, settings.show_delay_ms};
 }
 
+bool prepare_icon(const std::wstring& folder) {
+  log(LogLevel::debug, "Startup: icon preparation begin");
+  const auto path = folder + L"PirateHatHUD_treasure.png";
+  if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    if (prepare_overlay_icon(path.c_str())) {
+      return true;
+    }
+    log(LogLevel::warn, "Could not load PirateHatHUD_treasure.png; trying the embedded icon");
+  }
+
+  if (prepare_overlay_icon(nullptr)) {
+    return true;
+  }
+  log(LogLevel::error, "Embedded icon unavailable; continuing without graphics hooks");
+  return false;
+}
+
 void report_exception(const char* message) noexcept {
   try {
     log(LogLevel::error, message);
@@ -79,15 +96,13 @@ public:
   }
 
   void run(const Config& config, const std::wstring& folder, const std::wstring& config_path) {
-    LiveConfig live_config(config_path, config);
+    LiveConfig live_config(config_path, config, log);
     auto applied = live_settings(config);
     const bool sound_ready = config.sound_enabled && prepare_sound(folder);
 
     subscribe_observers();
     if (config.show_icon) {
       start_graphics(config.logging.level);
-    } else {
-      log(LogLevel::info, "Icon disabled by show_icon=0; graphics hooks skipped");
     }
     start_observers(sound_ready);
 
@@ -360,7 +375,7 @@ AppExitDisposition run_app(HMODULE module) noexcept {
         GetFileAttributesW(config_path.c_str()) == INVALID_FILE_ATTRIBUTES &&
         GetFileAttributesW(legacy_config_path.c_str()) != INVALID_FILE_ATTRIBUTES;
       const auto& selected_path = legacy_config ? legacy_config_path : config_path;
-      const auto config = read_config(selected_path);
+      auto config = read_config(selected_path);
       logging.open(folder, config.logging);
       log(LogLevel::info, PHI_VERSION);
       log_startup_diagnostics(module, config);
@@ -372,22 +387,14 @@ AppExitDisposition run_app(HMODULE module) noexcept {
         );
       }
 
-      bool icon_ready = true;
-      if (config.show_icon) {
-        const auto icon_path = folder + L"PirateHatHUD_treasure.png";
-        const bool custom_icon = GetFileAttributesW(icon_path.c_str()) != INVALID_FILE_ATTRIBUTES;
-        log(LogLevel::debug, "Startup: icon preparation begin");
-        icon_ready = prepare_overlay_icon(custom_icon ? icon_path.c_str() : nullptr);
-        if (!icon_ready) {
-          log(
-            LogLevel::error,
-            "Embedded icon or PirateHatHUD_treasure.png invalid; mod not started"
-          );
-        } else {
-          log(LogLevel::debug, "Startup: icon preparation ready");
-        }
+      if (!config.show_icon) {
+        log(LogLevel::info, "Icon disabled by show_icon=0; graphics hooks skipped");
+      } else if (prepare_icon(folder)) {
+        log(LogLevel::debug, "Startup: icon preparation ready");
+      } else {
+        config.show_icon = false;
       }
-      if (icon_ready) {
+      {
         AppSession session(config, exit);
         session.run(config, folder, selected_path);
       }

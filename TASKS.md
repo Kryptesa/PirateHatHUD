@@ -67,17 +67,17 @@ hotkeys, intercepting input or opening an in-game menu.
 
 ### 5. Feedback and recovery
 
-- [ ] Pick up saved INI changes within about one second.
-- [ ] Log applied changes at debug level and avoid repeating warnings for the
+- [x] Pick up saved INI changes within about one second.
+- [x] Log applied changes at debug level and avoid repeating warnings for the
   same invalid value on every poll.
-- [ ] Fall back to the embedded icon if the custom PNG cannot be decoded.
+- [x] Fall back to the embedded icon if the custom PNG cannot be decoded.
   Log a warning and keep sound and radius handling available.
-- [ ] Update `README.md` and `config.ini` comments to explain live settings,
+- [x] Update `README.md` and `config.ini` comments to explain live settings,
   preview steps, startup-only settings and PNG fallback.
 
 ## 1.3.0 validation
 
-- [ ] Build Release and run formatting checks, `architecture-check` and CTest.
+- [x] Build Release and run formatting checks, `architecture-check` and CTest.
 - [ ] Verify normal treasure detection, `force_show=1`, menu and minimap transitions,
   F9 toggle and F10 shutdown in game.
 - [ ] Check visible icon placement and live scale changes in SDR and HDR in game.

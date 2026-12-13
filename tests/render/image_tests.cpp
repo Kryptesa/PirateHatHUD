@@ -1,5 +1,8 @@
 #include "render/image.hpp"
+#include <windows.h>
 #include <filesystem>
+#include <fstream>
+#include <string>
 
 #define CHECK(c)                                                                                   \
   do {                                                                                             \
@@ -15,6 +18,19 @@ int main(int argc, char** argv) {
   CHECK(phi::render::decode_image(nullptr, image));
 
   const auto embedded = image;
+  const auto broken = std::filesystem::current_path() /
+    (L"truncated-icon-" + std::to_wstring(GetCurrentProcessId()) + L".png");
+  {
+    std::ofstream output(broken, std::ios::binary | std::ios::noreplace);
+    CHECK(output);
+    output << "\x89PNG\r\n\x1a\n";
+  }
+  const bool decoded = phi::render::decode_image(broken.c_str(), image);
+  CHECK(std::filesystem::remove(broken));
+  CHECK(!decoded && image.pixels.empty());
+  CHECK(phi::render::decode_image(nullptr, image));
+  CHECK(image.pixels == embedded.pixels);
+
   CHECK(!phi::render::decode_image(L"", image));
 
   const auto icon = std::filesystem::path(argv[1]).wstring();

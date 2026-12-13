@@ -106,6 +106,9 @@ in the same task, including any constraints passed to delegated agents.
   `sound.enabled` and `treasure.enabled` independently gate the live HUD, sound
   and radius fields. Startup and live reads share parsers.
   Each missing or invalid field retains its last valid value until a later poll.
+  The application supplies a logging callback. Live edits log validated changes
+  at debug level. Missing entries remain silent so older INIs can omit new keys.
+  Repeated malformed entries for the same key do not produce a warning on each poll.
   App passes the radius to the modifier only if the override was enabled at startup.
   Sessions with the override disabled never scan for or write a radius and never
   watch its configuration. Zero remains an internal restoration sentinel.
@@ -195,6 +198,10 @@ separate mutex for HUD snapshots, so publishing HUD state does not wait for GPU 
 Descriptor callbacks recover their renderer from ImGui backend UserData rather than a
 global graphics object. Image preparation and logger configuration happen before start;
 logger clearing happens after stop. The facade prevents image replacement while running.
+If decoding a custom PNG fails, the application logs a warning and retries once
+with the embedded image. If the embedded image fails, the application disables
+the icon for that session before constructing `LiveConfig` and starting observers.
+No graphics hooks are installed and no INI values are written.
 
 Stop results distinguish disabling hooks, draining callback bodies, and releasing GPU
 resources from permission to unload the DLL. Once hook activation has been attempted,

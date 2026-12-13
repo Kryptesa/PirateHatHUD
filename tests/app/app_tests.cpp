@@ -32,12 +32,14 @@ using HudPublications = std::vector<std::pair<unsigned, bool>>;
 struct Scenario {
   std::string fail;
   std::wstring config_path;
-  std::wstring icon_path;
-  bool embedded_icon = false;
+  std::wstring custom_icon_path;
+  bool custom_icon_valid = true;
+  bool embedded_icon_valid = true;
   std::vector<std::string> calls;
   std::vector<std::string> messages;
+  std::vector<std::string> warnings;
+  std::vector<std::string> errors;
   phi::LogLevel log_level = phi::LogLevel::info;
-  bool icon_valid = true;
   const phi::UiRootLocation* minimap_location = nullptr;
   bool shared_ui_location = false;
   phi::Signal<phi::MinimapStateChanged>* minimap_signal = nullptr;
@@ -53,6 +55,7 @@ struct Scenario {
   int sound_volume_percent = 100;
   phi::TreasureRangeSettings treasure_range;
   std::wstring live_config_path;
+  phi::LogCallback live_config_logger = nullptr;
   void (*edit_settings)(phi::LiveSettings&, unsigned poll) = nullptr;
   unsigned live_config_polls = 0;
   std::vector<float> applied_radii;
@@ -331,14 +334,20 @@ void close_log() {
   }
 }
 
-void log(LogLevel, const char* message) {
+void log(LogLevel level, const char* message) {
   scenario.messages.emplace_back(message);
+  if (level == LogLevel::warn) {
+    scenario.warnings.emplace_back(message);
+  } else if (level == LogLevel::error) {
+    scenario.errors.emplace_back(message);
+  }
   step("log");
 }
 
-LiveConfig::LiveConfig(std::wstring path, const Config& initial)
+LiveConfig::LiveConfig(std::wstring path, const Config& initial, LogCallback logger)
   : settings_(live_settings(initial)) {
   scenario.live_config_path = std::move(path);
+  scenario.live_config_logger = logger;
 }
 
 LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point) {
@@ -414,11 +423,14 @@ void SoundPlayer::stop() noexcept {
 }
 
 bool prepare_overlay_icon(const wchar_t* path) {
-  scenario.embedded_icon = path == nullptr;
-  scenario.icon_path = path ? path : L"";
   step("icon");
-
-  return scenario.icon_valid;
+  if (path) {
+    step("custom_icon");
+    scenario.custom_icon_path = path;
+    return scenario.custom_icon_valid;
+  }
+  step("embedded_icon");
+  return scenario.embedded_icon_valid;
 }
 
 void set_overlay_hud(const HudState& hud) {
@@ -507,7 +519,7 @@ int main() {
     scenario = {};
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(scenario.config_path == config_path.wstring());
-    CHECK(scenario.embedded_icon);
+    CHECK(has("embedded_icon") && !has("custom_icon"));
 
     fixtures.create(legacy_path);
     scenario = {};
@@ -516,17 +528,58 @@ int main() {
     CHECK(scenario.live_config_path == scenario.config_path);
 
     fixtures.create(config_path);
-    fixtures.create(icon_path);
+    // Missing or damaged artwork must not disable unrelated features.
+    for (const bool custom : {false, true}) {
+      if (custom) {
+        fixtures.create(icon_path);
+      }
+      for (const bool embedded_valid : {false, true}) {
+        scenario = {};
+        scenario.custom_icon_valid = false;
+        scenario.embedded_icon_valid = embedded_valid;
+        scenario.treasure_range = {true, 45};
+        scenario.treasure_states.assign(3, phi::TreasureState::active);
+        CHECK(run() == AppExitDisposition::unload_allowed);
+        CHECK(std::ranges::count(scenario.calls, "embedded_icon") == 1);
+        CHECK(std::ranges::count(scenario.calls, "custom_icon") == (custom ? 1 : 0));
+        if (custom) {
+          CHECK(scenario.custom_icon_path == icon_path.wstring());
+          CHECK(before("custom_icon", "embedded_icon"));
+        }
+        const auto warnings = std::ranges::count_if(scenario.warnings, [](const auto& text) {
+          return text.contains("PirateHatHUD_treasure.png");
+        });
+        CHECK(warnings == (custom ? 1 : 0));
+        const auto errors = std::ranges::count_if(scenario.errors, [](const auto& text) {
+          return text.contains("Embedded icon");
+        });
+        CHECK(errors == (embedded_valid ? 0 : 1));
+
+        if (embedded_valid) {
+          CHECK(before("embedded_icon", "overlay_start"));
+          CHECK(has("overlay_start") && scenario.hud.visible);
+        } else {
+          CHECK(!has("overlay_start") && !has("set_logger") && !has("hud"));
+        }
+        CHECK(has("observer_start") && has("minimap_start") && has("menu_start"));
+        CHECK(scenario.sound_play_polls == std::vector<unsigned>{1});
+        CHECK(scenario.applied_radii == std::vector<float>(3, 45));
+        CHECK(has("hotkeys") && has("hotkeys_stop") && has("range_stop"));
+        CHECK(scenario.cleanup_order_valid && has("close_log"));
+      }
+    }
+
     scenario = {};
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(scenario.config_path == config_path.wstring());
     CHECK(scenario.live_config_path == scenario.config_path);
-    CHECK(!scenario.embedded_icon && scenario.icon_path == icon_path.wstring());
+    CHECK(!has("embedded_icon") && scenario.custom_icon_path == icon_path.wstring());
   }
 
   scenario = {};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.cleanup_order_valid);
+  CHECK(scenario.live_config_logger == phi::log);
   CHECK(scenario.hud.visible);
   for (const auto* prefix : {"Build: source=", "Windows version: ", "Mod settings: "}) {
     CHECK(std::ranges::any_of(scenario.messages, [prefix](const auto& message) {
@@ -710,7 +763,8 @@ int main() {
     scenario = {};
     scenario.show_icon = false;
     scenario.force_show = true;
-    scenario.icon_valid = false;
+    scenario.custom_icon_valid = false;
+    scenario.embedded_icon_valid = false;
     scenario.fail = graphics_failure;
     scenario.treasure_states =
       {phi::TreasureState::active, phi::TreasureState::active, phi::TreasureState::active};
@@ -961,12 +1015,6 @@ int main() {
     CHECK(!has("overlay_start"));
     CHECK(!has("observer_start"));
   }
-
-  scenario = {};
-  scenario.icon_valid = false;
-  CHECK(run() == AppExitDisposition::unload_allowed);
-  CHECK(!has("observer_construct"));
-  CHECK(has("close_log"));
 
   for (int source = 0; source < 5; ++source) {
     scenario = {};

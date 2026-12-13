@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #define CHECK(c)                                                                                   \
   do {                                                                                             \
@@ -12,6 +13,68 @@
       return __LINE__;                                                                             \
     }                                                                                              \
   } while (false)
+
+namespace {
+std::vector<std::string> warnings;
+std::vector<std::string> updates;
+
+void record_log(phi::LogLevel level, const char* message) {
+  if (level == phi::LogLevel::warn) {
+    warnings.emplace_back(message);
+  } else if (level == phi::LogLevel::debug) {
+    updates.emplace_back(message);
+  }
+}
+
+int test_live_diagnostics(const std::filesystem::path& ini) {
+  using namespace phi;
+  using namespace std::chrono_literals;
+  const auto save = [&](const char* contents) { std::ofstream(ini) << contents; };
+  const auto now = std::chrono::steady_clock::time_point{};
+  Config initial;
+  initial.treasure_range.enabled = true;
+  LiveConfig live(ini.wstring(), initial, record_log);
+  save("[indicator]\nx=350\n");
+  CHECK(live.poll(now) == live_settings(initial));
+  CHECK(warnings.empty() && updates.empty());
+
+  save(
+    "[indicator]\nx=private-text\ny=-27\nscale_percent=125\n"
+    "[sound]\ncooldown_ms=\n[treasure]\nradius=30.5\n"
+  );
+  const auto changed = live.poll(now + 1s);
+  CHECK(changed.x == initial.x && changed.sound_cooldown_ms == initial.sound_cooldown_ms);
+  CHECK(warnings.size() == 2 && updates.size() == 3);
+  CHECK(warnings[0].contains("indicator.x") && !warnings[0].contains("private-text"));
+  CHECK(warnings[1].contains("sound.cooldown_ms"));
+  CHECK(updates[0].contains("indicator.y=-27"));
+  CHECK(updates[1].contains("indicator.scale_percent=125"));
+  CHECK(updates[2].contains("treasure.radius=30.5"));
+  CHECK(live.poll(now + 2s) == changed);
+  CHECK(warnings.size() == 2 && updates.size() == 3);
+
+  // A partial save keeps warning history. A changed invalid value only warns for its key.
+  save("");
+  CHECK(live.poll(now + 3s) == changed);
+  save("[indicator]\nx=private-text\n[sound]\ncooldown_ms=-1\n");
+  CHECK(live.poll(now + 4s) == changed);
+  CHECK(warnings.size() == 3 && warnings.back().contains("sound.cooldown_ms"));
+  save("[indicator]\nx=350\n[sound]\ncooldown_ms=-1\n");
+  CHECK(live.poll(now + 5s) == changed);
+  CHECK(warnings.size() == 3 && updates.size() == 3);
+  save("[indicator]\nx=private-text\n[sound]\ncooldown_ms=-1\n");
+  CHECK(live.poll(now + 6s) == changed);
+  CHECK(warnings.size() == 4 && warnings.back().contains("indicator.x"));
+
+  initial.show_icon = false;
+  initial.treasure_range.enabled = false;
+  LiveConfig sound_only(ini.wstring(), initial, record_log);
+  save("[indicator]\nx=bad\ny=1\n[sound]\nvolume_percent=15\n[treasure]\nradius=bad\n");
+  CHECK(sound_only.poll(now).sound_volume_percent == 15);
+  CHECK(warnings.size() == 4 && updates.size() == 4);
+  CHECK(updates.back().contains("sound.volume_percent=15"));
+  return 0;
+}
 
 int test_live_hud_and_cooldown(const std::filesystem::path& ini) {
   using namespace phi;
@@ -105,6 +168,8 @@ int test_live_hud_and_cooldown(const std::filesystem::path& ini) {
   return 0;
 }
 
+} // namespace
+
 int main() {
   using namespace phi;
   using namespace std::chrono_literals;
@@ -122,6 +187,9 @@ int main() {
   } cleanup{folder};
 
   const auto ini = folder / "settings.ini";
+  if (const auto result = test_live_diagnostics(ini)) {
+    return result;
+  }
   if (const auto result = test_live_hud_and_cooldown(ini)) {
     return result;
   }

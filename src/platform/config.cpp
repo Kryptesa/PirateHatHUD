@@ -6,25 +6,20 @@
 #include <utility>
 #include <cmath>
 #include <optional>
+#include <cstdio>
+#include <functional>
+#include <span>
+#include <string_view>
 
 namespace phi {
 
 namespace {
-std::optional<int> read_integer(
-  const std::wstring& path,
-  const wchar_t* section,
-  const wchar_t* key,
-  int minimum = INT_MIN,
-  int maximum = INT_MAX
-) {
-  wchar_t value[32]{};
-  const auto length = GetPrivateProfileStringW(section, key, L"", value, 32, path.c_str());
+std::optional<int> parse_integer(const wchar_t* value, int minimum, int maximum) {
   wchar_t* end = nullptr;
   errno = 0;
   const auto parsed = std::wcstol(value, &end, 10);
   if (
-    length == 0 ||
-    length >= 31 ||
+    end - value >= 31 ||
     end == value ||
     *end ||
     errno == ERANGE ||
@@ -36,65 +31,121 @@ std::optional<int> read_integer(
   return static_cast<int>(parsed);
 }
 
-std::optional<bool>
-read_flag(const std::wstring& path, const wchar_t* section, const wchar_t* key) {
-  wchar_t value[8]{};
-  const auto length = GetPrivateProfileStringW(section, key, L"", value, 8, path.c_str());
-  if (length != 1 || (value[0] != L'0' && value[0] != L'1')) {
+std::optional<bool> parse_flag(const wchar_t* value) {
+  if ((value[0] != L'0' && value[0] != L'1') || value[1]) {
     return {};
   }
   return value[0] == L'1';
 }
 
-// Missing or invalid fields keep the startup default or the last valid live value.
-template <typename Settings> void read_hud_settings(const std::wstring& path, Settings& settings) {
-  settings.force_show = read_flag(path, L"indicator", L"force_show").value_or(settings.force_show);
-  settings.x = read_integer(path, L"indicator", L"x").value_or(settings.x);
-  settings.y = read_integer(path, L"indicator", L"y").value_or(settings.y);
-  if (const auto scale = read_integer(path, L"indicator", L"scale_percent", 25, 400)) {
-    settings.scale = *scale / 100.0f;
-  }
-  settings.show_delay_ms =
-    read_integer(path, L"indicator", L"show_delay_ms", 0, 60000).value_or(settings.show_delay_ms);
-}
-
-template <typename Settings>
-void read_sound_settings(const std::wstring& path, Settings& settings) {
-  settings.sound_cooldown_ms =
-    read_integer(path, L"sound", L"cooldown_ms", 0, 60000).value_or(settings.sound_cooldown_ms);
-  settings.sound_volume_percent =
-    read_integer(path, L"sound", L"volume_percent", 0, 100).value_or(settings.sound_volume_percent);
-}
-
-std::optional<float> read_treasure_radius(const std::wstring& path) {
-  wchar_t value[64]{};
-  const auto length =
-    GetPrivateProfileStringW(L"treasure", L"radius", L"", value, 64, path.c_str());
+std::optional<float> parse_radius(const wchar_t* value) {
   wchar_t* end = nullptr;
   errno = 0;
   const auto parsed = std::wcstof(value, &end);
   if (
-    length == 0 ||
-    length >= 63 ||
-    end == value ||
-    *end ||
-    errno == ERANGE ||
-    !std::isfinite(parsed) ||
-    parsed < 1 ||
-    parsed > 1000
+    end == value || *end || errno == ERANGE || !std::isfinite(parsed) || parsed < 1 || parsed > 1000
   ) {
     return {};
   }
   return parsed;
 }
 
+struct SettingsReader {
+  const std::wstring& path;
+  LogCallback logger = nullptr;
+  std::span<std::size_t> invalid_values{};
+
+  // Live fields always run in the same order for a session, including absent keys.
+  template <typename T, typename Parse>
+  std::optional<T> read(const wchar_t* section, const wchar_t* key, T previous, Parse parse) {
+    std::size_t* warning = nullptr;
+    if (!invalid_values.empty()) {
+      warning = &invalid_values.front();
+      invalid_values = invalid_values.subspan(1);
+    }
+    wchar_t text[64]{};
+    const auto length = GetPrivateProfileStringW(section, key, L"\x01", text, 64, path.c_str());
+    if (length == 1 && text[0] == L'\x01') {
+      return {}; // Legacy INIs can omit keys. Preserve warning history during partial saves.
+    }
+
+    const auto value = length < 63 ? parse(text) : std::optional<T>{};
+    if (!logger || !warning) {
+      return value;
+    }
+
+    char message[128]{};
+    if (!value) {
+      const auto hash = std::hash<std::wstring_view>{}(std::wstring_view(text, length)) | 1;
+      if (*warning != hash) {
+        *warning = hash;
+        std::snprintf(
+          message,
+          sizeof(message),
+          "Invalid live setting %ls.%ls, keeping previous value",
+          section,
+          key
+        );
+        logger(LogLevel::warn, message);
+      }
+    } else {
+      *warning = 0;
+      if (*value != previous) {
+        std::snprintf(
+          message,
+          sizeof(message),
+          "Applied live setting %ls.%ls=%.10g",
+          section,
+          key,
+          static_cast<double>(*value)
+        );
+        logger(LogLevel::debug, message);
+      }
+    }
+    return value;
+  }
+
+  int integer(
+    const wchar_t* section,
+    const wchar_t* key,
+    int previous,
+    int minimum = INT_MIN,
+    int maximum = INT_MAX
+  ) {
+    const auto parse = [&](const wchar_t* text) { return parse_integer(text, minimum, maximum); };
+    return read(section, key, previous, parse).value_or(previous);
+  }
+};
+
+// Missing or invalid fields keep the startup default or the last valid live value.
+template <typename Settings> void read_hud_settings(SettingsReader& reader, Settings& settings) {
+  settings.force_show = reader.read(L"indicator", L"force_show", settings.force_show, parse_flag)
+                          .value_or(settings.force_show);
+  settings.x = reader.integer(L"indicator", L"x", settings.x);
+  settings.y = reader.integer(L"indicator", L"y", settings.y);
+  const auto previous = static_cast<int>(std::lround(settings.scale * 100.0f));
+  const auto parse_scale = [](const wchar_t* text) { return parse_integer(text, 25, 400); };
+  if (const auto scale = reader.read(L"indicator", L"scale_percent", previous, parse_scale)) {
+    settings.scale = *scale / 100.0f;
+  }
+  settings.show_delay_ms =
+    reader.integer(L"indicator", L"show_delay_ms", settings.show_delay_ms, 0, 60000);
+}
+
+template <typename Settings> void read_sound_settings(SettingsReader& reader, Settings& settings) {
+  settings.sound_cooldown_ms =
+    reader.integer(L"sound", L"cooldown_ms", settings.sound_cooldown_ms, 0, 60000);
+  settings.sound_volume_percent =
+    reader.integer(L"sound", L"volume_percent", settings.sound_volume_percent, 0, 100);
+}
+
 std::optional<TreasureRangeSettings>
-read_treasure_range(const std::wstring& path, TreasureRangeSettings previous) {
-  const auto enabled = read_flag(path, L"treasure", L"enabled");
+read_treasure_range(SettingsReader& reader, TreasureRangeSettings previous) {
+  const auto enabled = reader.read(L"treasure", L"enabled", previous.enabled, parse_flag);
   if (!enabled) {
     return {};
   }
-  const auto radius = read_treasure_radius(path);
+  const auto radius = reader.read(L"treasure", L"radius", previous.radius, parse_radius);
   if (*enabled && !radius) {
     return {};
   }
@@ -118,16 +169,18 @@ HotkeyBinding read_hotkey(const std::wstring& path, const wchar_t* name, HotkeyB
 Config read_config(const std::wstring& path) {
   const Config defaults;
   Config config = defaults;
+  SettingsReader reader{path};
   config.treasure_range =
-    read_treasure_range(path, defaults.treasure_range).value_or(defaults.treasure_range);
+    read_treasure_range(reader, defaults.treasure_range).value_or(defaults.treasure_range);
   config.enabled =
     GetPrivateProfileIntW(L"indicator", L"enabled", defaults.enabled, path.c_str()) != 0;
-  config.show_icon = read_flag(path, L"indicator", L"show_icon").value_or(defaults.show_icon);
-  read_hud_settings(path, config);
+  config.show_icon = reader.read(L"indicator", L"show_icon", defaults.show_icon, parse_flag)
+                       .value_or(defaults.show_icon);
+  read_hud_settings(reader, config);
 
   config.sound_enabled =
     GetPrivateProfileIntW(L"sound", L"enabled", defaults.sound_enabled, path.c_str()) != 0;
-  read_sound_settings(path, config);
+  read_sound_settings(reader, config);
 
   config.toggle_hotkey = read_hotkey(path, L"toggle", defaults.toggle_hotkey);
   config.unload_hotkey = read_hotkey(path, L"unload", defaults.unload_hotkey);
@@ -159,12 +212,13 @@ Config read_config(const std::wstring& path) {
   return config;
 }
 
-LiveConfig::LiveConfig(std::wstring path, const Config& initial)
+LiveConfig::LiveConfig(std::wstring path, const Config& initial, LogCallback logger)
   : path_(std::move(path)),
     show_icon_(initial.show_icon),
     sound_enabled_(initial.sound_enabled),
     range_enabled_(initial.treasure_range.enabled),
-    settings_(live_settings(initial)) {}
+    settings_(live_settings(initial)),
+    logger_(logger) {}
 
 LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point now) {
   if (now < next_check_) {
@@ -173,14 +227,17 @@ LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point now) {
   next_check_ = now + std::chrono::seconds(1);
 
   // Editors can preserve both size and write time, or briefly leave a partial INI.
+  SettingsReader reader{path_, logger_, invalid_values_};
   if (show_icon_) {
-    read_hud_settings(path_, settings_);
+    read_hud_settings(reader, settings_);
   }
   if (sound_enabled_) {
-    read_sound_settings(path_, settings_);
+    read_sound_settings(reader, settings_);
   }
   if (range_enabled_) {
-    settings_.treasure_radius = read_treasure_radius(path_).value_or(settings_.treasure_radius);
+    settings_.treasure_radius =
+      reader.read(L"treasure", L"radius", settings_.treasure_radius, parse_radius)
+        .value_or(settings_.treasure_radius);
   }
   return settings_;
 }

@@ -29,6 +29,10 @@ behind when it is later uninstalled. If that happens, check `bin64` for `PirateH
 
 ## Settings and hotkeys
 
+**Version note.** Live icon settings, live sound cooldown and automatic PNG
+fallback are part of the upcoming 1.3.0 update. In the published 1.2.10 build,
+only notification volume and the startup-enabled hat radius reload during play.
+
 Edit `PirateHatHUD.ini` next to the ASI. Save the file during gameplay to adjust
 the icon, sound and optional hat radius. The table below lists which settings
 require a restart.
@@ -109,7 +113,10 @@ At startup, a missing or invalid `volume_percent` defaults to 100. A missing or
 invalid `radius` keeps the range override off for that session.
 During play, the mod checks each enabled feature's settings about once a second,
 even if the file size and modification time stay the same. A missing or invalid
-field keeps its last valid value while other edits still apply.
+field keeps its last valid value while other edits still apply. Set
+`[logging] level=debug` before launch to see which changes took effect.
+The log warns about invalid live values without repeating the same warning every second.
+
 Setting notification volume to zero stops current playback. Other volume changes
 apply to the next notification. Cooldown edits use the time of the last audible
 request and never trigger a notification on their own.
@@ -188,8 +195,10 @@ draws every icon as a square. Its on-screen size is 56 × 56 pixels at
 `scale_percent=100`, regardless of the source image size.
 
 Install and remove this custom file manually when using CDUMM or DMM.
-With `show_icon=1`, if the image can't be loaded, the mod won't start; remove it
-to go back to the built-in icon. With `show_icon=0`, the image is not loaded.
+If the custom image fails to load, the mod logs a warning and tries the built-in
+icon. If that also fails, sound and the optional radius override still work.
+With `show_icon=0`, the mod skips both images. On 1.2.10, remove a broken custom
+PNG and restart the game to restore the mod.
 
 ### Custom sound
 

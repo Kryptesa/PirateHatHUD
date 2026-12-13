@@ -2,6 +2,7 @@
 
 #include "platform/logger.hpp"
 #include "platform/hotkeys.hpp"
+#include <array>
 #include <string>
 #include <chrono>
 
@@ -59,7 +60,7 @@ inline LiveSettings live_settings(const Config& config) {
 // Poll on the owner thread. Only features enabled at startup reload their settings.
 class LiveConfig {
 public:
-  LiveConfig(std::wstring path, const Config& initial);
+  LiveConfig(std::wstring path, const Config& initial, LogCallback logger = nullptr);
   LiveSettings poll(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
 private:
@@ -68,6 +69,8 @@ private:
   bool sound_enabled_ = false;
   bool range_enabled_ = false;
   LiveSettings settings_;
+  LogCallback logger_ = nullptr;
+  std::array<std::size_t, 8> invalid_values_{};
   std::chrono::steady_clock::time_point next_check_{};
 };
 } // namespace phi

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Adjust icon position, scale, preview and return delay during gameplay by saving
+  `PirateHatHUD.ini`. Changes preserve the F9 toggle and apply in about one second.
+- Edit the notification cooldown during play. Muted detections no longer start
+  the cooldown, and restoring volume does not replay a missed notification.
+- Pick up volume edits even when an editor preserves the INI size and timestamp.
+  Invalid live edits keep the previous value. Debug logs show applied changes.
+- Fall back to the embedded icon when the custom PNG cannot be decoded. Sound
+  and the optional radius override remain available even if both images fail.
+- Share UI discovery between the menu and minimap, skip unchanged HUD updates
+  and avoid repeated stop requests while sound is suppressed.
+
 ## 1.2.10 - 2026-12-08
 
 - Fixed a case where the Pirate King Hat kept its default detection radius despite
