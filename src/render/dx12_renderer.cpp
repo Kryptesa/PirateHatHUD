@@ -165,7 +165,7 @@ bool Dx12Renderer::initialize(IDXGISwapChain* target_swap, ID3D12CommandQueue* t
   io.LogFilename = nullptr;
   io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
   io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
-  // Leave room for all panel scales, including Cyrillic and software cursor glyphs.
+  // Leave room for all panel scales and software cursor glyphs.
   io.Fonts->TexMinWidth = 1024;
   io.Fonts->TexMinHeight = 512;
   if (!editor_font_.empty()) {

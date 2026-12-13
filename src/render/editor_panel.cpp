@@ -1,6 +1,5 @@
 #include "render/editor_panel.hpp"
 #include "render/icon_rect.hpp"
-#include <windows.h>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -43,12 +42,7 @@ float panel_scale(ImVec2 display) {
 struct Canvas {
   ImVec2 origin;
   float scale;
-  bool russian;
   ImDrawList* draw = ImGui::GetWindowDrawList();
-
-  const char* label(const char* english, const char* ru) const {
-    return russian ? ru : english;
-  }
 
   ImVec2 point(float x, float y) const {
     return {origin.x + scale * x, origin.y + scale * y};
@@ -228,53 +222,38 @@ void reset(EditorValues& values) {
 }
 
 void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAction& action) {
-  const char* ms = c.label("ms", "мс");
   auto& hud = values.preview;
-  c.section(0, c.label("Indicator", "Индикатор"));
-  c.text(kRight, 23, c.label("Drag the icon to move", "Перетащите значок"), kDim, 14, 1);
+  c.section(0, "Indicator");
+  c.text(kRight, 23, "Drag the icon to move", kDim, 14, 1);
   c.coordinate("X", kLeft, hud.x);
   c.coordinate("Y", 193, hud.y);
   int percent = static_cast<int>(std::round(hud.scale * 100));
-  if (c.slider(100, c.label("Scale", "Масштаб"), "%", percent, 25, 400)) {
+  if (c.slider(100, "Scale", "%", percent, 25, 400)) {
     hud.scale = percent / 100.f;
   }
-  c.slider(162, c.label("Return delay", "Задержка"), ms, values.delay_ms, 0, 60000, 100);
-  c.text(kLeft, 240, c.label("Preview", "Предпросмотр"), kPaper);
-  const char* preview = hud.visible ? c.label("On", "Вкл") : c.label("Off", "Выкл");
+  c.slider(162, "Return delay", "ms", values.delay_ms, 0, 60000, 100);
+  c.text(kLeft, 240, "Preview", kPaper);
+  const char* preview = hud.visible ? "On" : "Off";
   ImGui::PushID("preview");
   if (c.button(preview, 274, 225, 76, 31, hud.visible)) {
     hud.visible = !hud.visible;
   }
   ImGui::PopID();
 
-  c.section(272, c.label("Sound", "Звук"));
+  c.section(272, "Sound");
   const bool sound = values.sound_available;
-  c.slider(316, c.label("Volume", "Громкость"), "%", values.volume, 0, 100, 1, sound);
-  c.slider(382, c.label("Cooldown", "Интервал"), ms, values.cooldown_ms, 0, 60000, 100, sound);
-  const auto test = sound
-    ? c.label("Test sound", "Проверить звук")
-    : c.label("Sound unavailable", "Звук недоступен");
+  c.slider(316, "Volume", "%", values.volume, 0, 100, 1, sound);
+  c.slider(382, "Cooldown", "ms", values.cooldown_ms, 0, 60000, 100, sound);
+  const auto test = sound ? "Test sound" : "Sound unavailable";
   if (c.button(test, kLeft, 453, kTrack, 37, false, sound)) {
     action = EditorAction::test_sound;
   }
 
-  c.section(506, c.label("Radius", "Радиус"));
-  c.slider(
-    550,
-    c.label("Detection range", "Дальность"),
-    c.label("m", "м"),
-    values.radius,
-    1,
-    1000,
-    1,
-    values.radius_available
-  );
+  c.section(506, "Radius");
+  c.slider(550, "Detection range", "m", values.radius, 1, 1000, 1, values.radius_available);
   const auto hint = values.radius_available
-    ? c.label("Applied independently of the HUD", "Не зависит от видимости HUD")
-    : c.label(
-        "Enable [treasure] in the INI and restart",
-        "Включите [treasure] в INI и перезапустите игру"
-      );
+    ? "Applied independently of the HUD"
+    : "Enable [treasure] in the INI and restart";
   c.text(kLeft, 625, hint, kDim, 14);
 
   constexpr const char* names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"};
@@ -285,7 +264,7 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
   if (ImGui::IsItemHovered()) {
     c.box(kLeft - 7, 652, kTrack + 14, 45, kHover);
   }
-  c.section(651, c.label("Diagnostics", "Диагностика"));
+  c.section(651, "Diagnostics");
   c.text(326, 674, names[static_cast<int>(values.level)], kDim, 14, 1);
   c.text(kRight, 674, diagnostics ? "-" : "+", kGold, 20, 1);
   if (!diagnostics) {
@@ -296,34 +275,31 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
       values.level = level;
     }
   };
-  mode(kLeft, c.label("Off", "Выкл"), LogLevel::off);
-  mode(136, c.label("Normal", "Обычный"), LogLevel::info);
-  mode(246, c.label("Detailed", "Подробный"), LogLevel::debug);
-  if (c.button(c.label("Copy log", "Скопировать лог"), kLeft, 749, 158, 36)) {
+  mode(kLeft, "Off", LogLevel::off);
+  mode(136, "Normal", LogLevel::info);
+  mode(246, "Detailed", LogLevel::debug);
+  if (c.button("Copy log", kLeft, 749, 158, 36)) {
     action = EditorAction::copy_log;
   }
-  if (c.button(c.label("Open folder", "Открыть папку"), 192, 749, 158, 36)) {
+  if (c.button("Open folder", 192, 749, 158, 36)) {
     action = EditorAction::open_folder;
   }
 }
 
-const char* feedback_text(const Canvas& c, EditorMessage message) {
+const char* feedback_text(EditorMessage message) {
   switch (message) {
   case EditorMessage::save_failed:
-    return c.label(
-      "INI changed or unavailable. Edits kept.",
-      "INI изменён или недоступен. Правки остались."
-    );
+    return "INI changed or unavailable. Edits kept.";
   case EditorMessage::logging_failed:
-    return c.label("INI saved. Logging unavailable.", "INI сохранён. Лог недоступен.");
+    return "INI saved. Logging unavailable.";
   case EditorMessage::copied:
-    return c.label("Log copied", "Лог скопирован");
+    return "Log copied";
   case EditorMessage::copy_failed:
-    return c.label("Cannot copy the current log", "Не удалось скопировать лог");
+    return "Cannot copy the current log";
   case EditorMessage::folder_failed:
-    return c.label("Cannot open the log folder", "Не удалось открыть папку");
+    return "Cannot open the log folder";
   case EditorMessage::muted:
-    return c.label("Sound muted or unavailable", "Звук выключен или недоступен");
+    return "Sound muted or unavailable";
   }
   return "";
 }
@@ -370,15 +346,15 @@ void footer(
 ) {
   c.box(kLeft, y, kTrack, 1, kBorder);
   if (message) {
-    c.text(kWidth / 2, y + 11, feedback_text(c, *message), kGold, 14, .5f);
+    c.text(kWidth / 2, y + 11, feedback_text(*message), kGold, 14, .5f);
   }
-  if (c.link(c.label("Reset", "Сбросить"), 17, y + 21, 102, kDim)) {
+  if (c.link("Reset", 17, y + 21, 102, kDim)) {
     reset(values);
   }
-  if (c.link(c.label("Cancel", "Отмена"), 123, y + 21, 104, kPaper)) {
+  if (c.link("Cancel", 123, y + 21, 104, kPaper)) {
     action = EditorAction::cancel;
   }
-  if (c.button(c.label("Apply", "Применить"), 235, y + 21, 115, 38, true)) {
+  if (c.button("Apply", 235, y + 21, 115, 38, true)) {
     action = EditorAction::apply;
   }
 }
@@ -466,9 +442,7 @@ EditorAction EditorPanel::draw() {
   ImGui::SetNextWindowPos(position_);
   ImGui::SetNextWindowSize(size);
   if (ImGui::Begin("##PirateHatHUD", nullptr, flags)) {
-    static const bool russian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
-    const bool ru = russian && ImGui::GetFont()->IsGlyphInFont(0x0418);
-    const Canvas panel{ImGui::GetWindowPos(), scale, ru};
+    const Canvas panel{ImGui::GetWindowPos(), scale};
     header(panel, height, position_, action);
     const float bottom = height - kFooter;
     ImGui::SetCursorScreenPos(panel.point(10, kHeader));
@@ -481,7 +455,7 @@ EditorAction EditorPanel::draw() {
       const ImVec2 origin{panel.origin.x, ImGui::GetCursorScreenPos().y};
       // InputText can hold an unsubmitted edit across a close and immediate reopen.
       ImGui::PushID(opened_frame_);
-      settings({origin, scale, ru}, values, diagnostics_, action);
+      settings({origin, scale}, values, diagnostics_, action);
       ImGui::PopID();
     }
     ImGui::EndChild();
