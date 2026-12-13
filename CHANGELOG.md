@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Hold the toggle hotkey for one second to open the settings editor. Drag the
+  preview icon, adjust placement, sound and range, then apply or cancel changes.
+  A short tap still toggles the HUD and sound.
+- Switch logging modes during play, copy the active log or open its folder from
+  Diagnostics.
 - Adjust icon position, scale, preview and return delay during gameplay by saving
   `PirateHatHUD.ini`. Changes preserve the F9 toggle and apply in about one second.
 - Edit the notification cooldown during play. Muted detections no longer start

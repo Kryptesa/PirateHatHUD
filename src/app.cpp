@@ -10,9 +10,11 @@
 #include "game/ui_root.hpp"
 #include "overlay.hpp"
 #include "platform/config.hpp"
+#include "platform/editor_config.hpp"
 #include "platform/hotkeys.hpp"
 #include "platform/logger.hpp"
 #include "platform/sound.hpp"
+#include "render/editor.hpp"
 #include <exception>
 #include <optional>
 #include <string>
@@ -97,6 +99,7 @@ public:
 
   void run(const Config& config, const std::wstring& folder, const std::wstring& config_path) {
     LiveConfig live_config(config_path, config, log);
+    auto log_level = config.logging.level;
     auto applied = live_settings(config);
     const bool sound_ready = config.sound_enabled && prepare_sound(folder);
 
@@ -108,24 +111,44 @@ public:
 
     log(LogLevel::debug, "Startup: polling loop begin");
 
-    for (;;) {
+    const auto refresh_settings = [&] {
       const auto settings = live_config.poll();
       if (settings != applied) {
         indicator_.set_settings(indicator_settings(settings));
         sound_policy_.set_cooldown(settings.sound_cooldown_ms);
         applied = settings;
       }
+    };
 
+    for (;;) {
+      refresh_settings();
       if (config.treasure_range.enabled) {
-        treasure_range_.poll(settings.treasure_radius);
+        treasure_range_.poll(applied.treasure_radius);
       }
       poll_observers(sound_ready);
       indicator_.update();
 
-      const auto actions = poll_hotkeys(config.toggle_hotkey, config.unload_hotkey);
+      const auto actions = poll_hotkeys(
+        config.toggle_hotkey,
+        config.unload_hotkey,
+        graphics_started_,
+        editor_.active()
+      );
       if (actions.toggle) {
         enabled_ = !enabled_;
         log(LogLevel::info, enabled_ ? "Mod enabled by hotkey" : "Mod disabled by hotkey");
+      }
+
+      if (!actions.unload && (editor_.active() || actions.editor)) {
+        if (actions.cancel || (actions.editor && editor_.active())) {
+          close_editor();
+        } else if (actions.editor) {
+          open_editor(applied, log_level, sound_ready, config.treasure_range.enabled);
+        } else if (poll_editor(config_path, log_level)) {
+          // Apply the merged INI before this tick publishes a HUD or plays a sound.
+          live_config.request_reload();
+          refresh_settings();
+        }
       }
 
       if (config.show_icon) {
@@ -138,7 +161,12 @@ public:
       }
 
       if (sound_ready) {
-        update_sound(settings.sound_volume_percent);
+        if (editor_.active()) {
+          // Consume detections during preview without interrupting the manual sound test.
+          sound_policy_.update(treasure_state_, SoundEligibility::muted);
+        } else {
+          update_sound(applied.sound_volume_percent);
+        }
       }
 
       // Keep menu visibility sampling responsive without busy-waiting. Windows may
@@ -180,11 +208,11 @@ private:
     if (level <= LogLevel::debug) {
       log_graphics_modules("Graphics module snapshot before hook startup");
     }
-    const bool overlay_started = start_overlay();
-    exit_.retain |= overlay_started;
+    graphics_started_ = start_overlay();
+    exit_.retain |= graphics_started_;
     log(
-      overlay_started ? LogLevel::info : LogLevel::error,
-      overlay_started
+      graphics_started_ ? LogLevel::info : LogLevel::error,
+      graphics_started_
         ? "DX12 hooks installed; waiting for swapchain"
         : "DX12 hooks unavailable; overlay disabled"
     );
@@ -243,7 +271,11 @@ private:
   }
 
   void publish_hud() {
-    const auto hud = indicator_.hud_state(enabled_);
+    auto hud = indicator_.hud_state(enabled_);
+    if (editor_.active()) {
+      const auto& preview = editor_.values().preview;
+      hud = {preview.visible || hud.visible, preview.x, preview.y, preview.scale};
+    }
     if (last_hud_ != hud) {
       set_overlay_hud(hud);
       last_hud_ = hud;
@@ -261,6 +293,122 @@ private:
     return false;
   }
 
+  void open_editor(const LiveSettings& settings, LogLevel level, bool sound, bool radius) {
+    const render::EditorValues initial{
+      {true, settings.x, settings.y, settings.scale},
+      settings.show_delay_ms,
+      settings.sound_volume_percent,
+      settings.sound_cooldown_ms,
+      settings.treasure_radius,
+      level,
+      sound,
+      radius
+    };
+    if (!editor_.show(suspended_.value_or(initial))) {
+      log(LogLevel::warn, "Could not open the settings editor");
+      return;
+    }
+    if (!suspended_) {
+      baseline_ = {settings, level};
+    }
+    suspended_.reset();
+    stop_sound();
+    log(LogLevel::debug, "Settings editor opened");
+  }
+
+  void close_editor() noexcept {
+    if (editor_.active()) {
+      stop_sound();
+      editor_.close();
+    }
+  }
+
+  bool apply_editor(const std::wstring& path, LogLevel& level) {
+    const auto& values = editor_.values();
+    auto draft = baseline_;
+    draft.settings.x = values.preview.x;
+    draft.settings.y = values.preview.y;
+    draft.settings.scale = values.preview.scale;
+    draft.settings.show_delay_ms = values.delay_ms;
+    if (values.sound_available) {
+      draft.settings.sound_volume_percent = values.volume;
+      draft.settings.sound_cooldown_ms = values.cooldown_ms;
+    }
+    if (values.radius_available) {
+      draft.settings.treasure_radius = values.radius;
+    }
+    draft.level = values.level;
+    if (!save_editor_config(path, baseline_, draft)) {
+      log(
+        LogLevel::warn,
+        "Editor could not merge INI edits; check conflicting values or file access"
+      );
+      editor_.feedback(render::EditorMessage::save_failed);
+      return false;
+    }
+    if (level != draft.level) {
+      if (!set_log_level(draft.level)) {
+        baseline_ = draft;
+        editor_.feedback(render::EditorMessage::logging_failed);
+        return true;
+      }
+      level = draft.level;
+    }
+    log(LogLevel::info, "Settings applied from editor");
+    close_editor();
+    return true;
+  }
+
+  bool poll_editor(const std::wstring& path, LogLevel& level) {
+    using enum render::EditorAction;
+    switch (editor_.poll()) {
+    case none:
+      break;
+    case cancel:
+      close_editor();
+      break;
+    case apply:
+      return apply_editor(path, level);
+    case copy_log:
+      editor_.feedback(
+        copy_current_log() ? render::EditorMessage::copied : render::EditorMessage::copy_failed
+      );
+      break;
+    case open_folder:
+      if (open_log_folder()) {
+        // Explorer takes focus. Keep the draft and its original conflict baseline
+        // for the next hold instead of treating this as an ordinary focus loss.
+        suspended_ = editor_.values();
+        close_editor();
+      } else {
+        editor_.feedback(render::EditorMessage::folder_failed);
+      }
+      break;
+    case test_sound: {
+      const auto& values = editor_.values();
+      const auto gain = sound_gain(values.volume);
+      stop_sound();
+      if (values.sound_available && gain > 0 && sound_.play(gain)) {
+        sound_requested_ = true;
+      } else {
+        editor_.feedback(render::EditorMessage::muted);
+      }
+      break;
+    }
+    }
+    return false;
+  }
+
+  float sound_gain(int volume_percent) const {
+    const auto volume = audio_volume_.state();
+    if (!volume.known) {
+      return 0;
+    }
+    return static_cast<float>(volume.master_percent * volume.effects_percent) /
+      10000.0f *
+      (volume_percent / 100.0f);
+  }
+
   void update_sound(int volume_percent) {
     auto eligibility = SoundEligibility::blocked;
     float gain = 0.0f;
@@ -270,12 +418,7 @@ private:
       menu_state_ == MenuState::closed &&
       game_is_foreground()
     ) {
-      const auto volume = audio_volume_.state();
-      if (volume.known) {
-        gain = static_cast<float>(volume.master_percent * volume.effects_percent) /
-          10000.0f *
-          (volume_percent / 100.0f);
-      }
+      gain = sound_gain(volume_percent);
       eligibility = gain > 0.0f ? SoundEligibility::audible : SoundEligibility::muted;
     }
 
@@ -300,6 +443,7 @@ private:
     }
 
     finished_ = true;
+    close_editor();
     stop_hotkeys();
     treasure_range_.stop();
     const auto observer_stop = observer_.stop();
@@ -350,6 +494,10 @@ private:
   Subscription subscription_;
   Subscription minimap_subscription_;
   bool logger_configured_ = false;
+  bool graphics_started_ = false;
+  render::Editor editor_;
+  std::optional<render::EditorValues> suspended_;
+  EditorConfig baseline_{};
   bool finished_ = false;
 };
 } // namespace

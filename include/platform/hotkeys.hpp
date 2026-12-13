@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -45,6 +46,8 @@ constexpr unsigned hotkey_key_modifier(int key) {
 struct HotkeyActions {
   bool toggle = false;
   bool unload = false;
+  bool editor = false;
+  bool cancel = false;
 };
 
 // Owner-thread edge detection; ignore Windows' shared, unreliable "recent press" bit.
@@ -57,19 +60,56 @@ public:
     }
 
     const bool down = binding.key != 0 && (static_cast<std::uint16_t>(state) & 0x8000u) != 0;
-    const bool pressed =
-      down && !down_ && (modifiers & ~hotkey_key_modifier(binding.key)) == binding.modifiers;
+    held_ = down && (modifiers & ~hotkey_key_modifier(binding.key)) == binding.modifiers;
+    const bool pressed = held_ && !down_;
     down_ = down;
 
     return pressed;
   }
 
+  bool held() const noexcept {
+    return held_;
+  }
+
 private:
   HotkeyBinding binding_;
   bool down_ = false;
+  bool held_ = false;
 };
 
-HotkeyActions poll_hotkeys(HotkeyBinding toggle, HotkeyBinding unload);
+namespace detail {
+struct ToggleInput {
+  HotkeyBinding binding;
+  HotkeyBinding unload;
+  std::int16_t key_state = 0;
+  unsigned modifiers = 0;
+  bool registered = false;
+  bool editor_available = false;
+  bool editor_open = false;
+  bool escape_down = false;
+};
+
+class ToggleGesture {
+public:
+  using Clock = std::chrono::steady_clock;
+
+  HotkeyActions focus_lost(bool editor_open) noexcept;
+  HotkeyActions sample(HotkeyActions presses, ToggleInput input, Clock::time_point now);
+
+private:
+  HotkeyPress key_;
+  std::optional<Clock::time_point> started_;
+  bool consumed_ = false;
+  bool escape_down_ = false;
+};
+} // namespace detail
+
+HotkeyActions poll_hotkeys(
+  HotkeyBinding toggle,
+  HotkeyBinding unload,
+  bool editor_available = false,
+  bool editor_open = false
+);
 // Call on the polling thread before shutdown, including exceptional exits.
 void stop_hotkeys() noexcept;
 

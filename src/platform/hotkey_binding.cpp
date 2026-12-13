@@ -192,4 +192,63 @@ std::optional<HotkeyBinding> parse_hotkey(std::wstring_view text) {
   }
   return HotkeyBinding{*key, modifiers};
 }
+
+HotkeyActions detail::ToggleGesture::focus_lost(bool editor_open) noexcept {
+  started_.reset();
+  // Ignore buttons already held when focus returns, including Escape.
+  consumed_ = true;
+  escape_down_ = true;
+  return {.cancel = editor_open};
+}
+
+HotkeyActions
+detail::ToggleGesture::sample(HotkeyActions presses, ToggleInput input, Clock::time_point now) {
+  const bool polled = key_.sample(input.binding, input.key_state, input.modifiers);
+  const bool pressed = input.registered ? presses.toggle : polled;
+  const bool escape = input.editor_open && input.escape_down && !escape_down_;
+  escape_down_ = input.escape_down;
+
+  // Keep sampling button edges while the editor owns clicks and drags.
+  if (input.editor_open && input.unload.key == VK_LBUTTON) {
+    presses.unload = false;
+  }
+  if (presses.unload || escape) {
+    started_.reset();
+    consumed_ = key_.held();
+    return {.unload = presses.unload, .cancel = escape};
+  }
+  if (!input.binding.key || (input.editor_open && input.binding.key == VK_LBUTTON)) {
+    started_.reset();
+    consumed_ = key_.held();
+    return {};
+  }
+  if (!input.editor_available) {
+    const bool toggle = pressed || started_.has_value();
+    started_.reset();
+    consumed_ = false;
+    return {.toggle = toggle};
+  }
+  if (consumed_) {
+    consumed_ = key_.held();
+    return {};
+  }
+
+  // A registered press may already be released by the time WM_HOTKEY is drained.
+  if (pressed && !started_) {
+    started_ = now;
+  }
+  if (!started_) {
+    return {};
+  }
+  if (now - *started_ >= std::chrono::seconds(1)) {
+    started_.reset();
+    consumed_ = key_.held();
+    return {.editor = true};
+  }
+  if (!key_.held()) {
+    started_.reset();
+    return {.toggle = true};
+  }
+  return {};
+}
 } // namespace phi

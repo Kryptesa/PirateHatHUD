@@ -77,33 +77,34 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 
 ### 6. Open the editor with the existing toggle binding
 
-- [ ] Use `hotkeys.toggle` (default F9), including remapped keys, modifiers and
+- [x] Use `hotkeys.toggle` (default F9), including remapped keys, modifiers and
   mouse buttons. An empty binding disables both gestures. Add no new hotkey.
-- [ ] Toggle the icon and sound on short release. Holding for one second opens
+- [x] Toggle the icon and sound on short release. Holding for one second opens
   or closes the editor once, even when the mod is toggled off. Preserve the
   toggle state on hold and suppress the following release.
-- [ ] Cancel pending gestures on focus loss. Restore game input and cursor state
+- [x] Cancel pending gestures on focus loss. Restore game input and cursor state
   on close, focus loss and shutdown. Keep the unload binding independent.
-- [ ] Preserve normal toggling when the editor cannot render, including
+- [x] Preserve normal toggling when the editor cannot render, including
   sound-only sessions with `show_icon=0`.
 
 ### 7. In-game settings editor (variant C)
 
-- [ ] Use one movable panel with Indicator, Sound, Radius and Diagnostics sections.
+- [x] Use one movable panel with Indicator, Sound, Radius and Diagnostics sections.
   Limit height to 80% of the screen. Keep the header and action buttons fixed.
   Scroll the settings with the mouse wheel and show a thin gold scrollbar on overflow.
-- [ ] Preview the icon, drag it to reposition it and allow precise X/Y edits.
+- [x] Preview the icon, drag it to reposition it and allow precise X/Y edits.
   Preserve negative Y anchoring. Expose scale, return delay, volume, sound
   cooldown and detection radius. Include a sound test and mark startup-only changes.
-- [ ] Keep edits in a draft. Apply saves changed fields to the active INI.
-  Cancel, Escape and closing without applying discard the draft and revert previews.
+- [x] Keep edits in a draft. Apply saves changed fields to the active INI.
+  Cancel, Escape and the close button discard the draft and revert previews.
+  Opening the log folder suspends the draft until the next hold.
   Reset restores defaults in the draft. Keep preview separate from saved `force_show`.
-- [ ] Preserve comments, unrelated settings and external INI edits. Handle
+- [x] Preserve comments, unrelated settings and external INI edits. Handle
   concurrent changes and failed saves without losing the user's draft.
 
 ### 8. Diagnostics and logging
 
-- [ ] Add a collapsible Diagnostics section below Radius. Show the current
+- [x] Add a collapsible Diagnostics section below Radius. Show the current
   logging mode when collapsed. Offer exactly three choices in the editor.
 
   | Menu option | `logging.level` | Messages |
@@ -112,17 +113,34 @@ when the toggle binding is empty or the graphics hooks are unavailable.
   | Normal (default) | `info` | Info, warnings and errors |
   | Detailed | `debug` | Normal plus diagnostic details |
 
-- [ ] Keep `trace`, `warn` and `error` valid in the INI. Display the exact custom
+- [x] Keep `trace`, `warn` and `error` valid in the INI. Display the exact custom
   value as read-only status. Preserve it when saving unrelated edits.
-- [ ] Apply a logging mode change without restarting the game. Support turning
+- [x] Apply a logging mode change without restarting the game. Support turning
   logging off and back on. Keep existing size and retention limits.
-- [ ] Copy the current session's active log to the clipboard. Follow rotation,
+- [x] Copy the current session's active log to the clipboard. Follow rotation,
   handle missing logs and report copy failures. Open the log directory next to
   the ASI in Explorer. Keep file and clipboard operations off the render thread.
-- [ ] Document the gestures, editor controls, logging modes and INI compatibility
+- [x] Document the gestures, editor controls, logging modes and INI compatibility
   in `README.md` and `config.ini`.
 
-### 9. Custom icons and notification sounds
+## 1.3.0 validation
+
+- [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
+- [x] Build Release, check formatting and architecture and run all 33 tests after stages 6–8.
+- [x] Exercise the native editor with a separate 720p test window. Check icon dragging, slider input,
+  wheel scrolling, cancellation and focus restoration.
+- [ ] In game, test short taps, sustained holds, rebinding, empty bindings and focus loss.
+  Check cursor recovery, scrolling at 720p, drag positioning and Apply/Cancel/Reset.
+- [ ] Verify all three logging modes, preservation of INI-only levels, clipboard
+  contents before and after rotation, and opening the correct folder in game.
+- [ ] Verify normal treasure detection, `force_show=1`, menu and minimap transitions,
+  F9 toggle and F10 shutdown in game.
+- [ ] Check visible icon placement and live scale changes in SDR and HDR in game.
+- [ ] Check sound suppression and recovery, live INI edits, and radius restoration
+  on shutdown when the override is enabled and still owned.
+- [ ] Record the game version, graphics settings, relevant logs and outstanding checks.
+
+## Deferred feature — Custom icons and notification sounds
 
 - [ ] Add file controls to Indicator and Sound in variant C. Show the current
   source (embedded or custom), an icon thumbnail or a sound test, and actions
@@ -143,23 +161,9 @@ when the toggle binding is empty or the graphics hooks are unavailable.
   textures and stop playback before replacing audio buffers. Document restart
   requirements for features disabled at startup and preserve manual installation.
 
-## 1.3.0 validation
-
-- [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
-- [ ] Repeat all automated checks after the editor and diagnostics changes.
-- [ ] Test short taps, sustained holds, rebinding, empty bindings and focus loss.
-  Check cursor recovery, scrolling at 720p, drag positioning and Apply/Cancel/Reset.
-- [ ] Verify all three logging modes, preservation of INI-only levels, clipboard
-  contents before and after rotation, and opening the correct folder in game.
 - [ ] Test import, replacement, removal, cancellation and restart persistence
   for both asset types. Cover malformed and oversized files, read-only folders,
   active audio, repeated texture swaps, fullscreen focus and shutdown.
-- [ ] Verify normal treasure detection, `force_show=1`, menu and minimap transitions,
-  F9 toggle and F10 shutdown in game.
-- [ ] Check visible icon placement and live scale changes in SDR and HDR in game.
-- [ ] Check sound suppression and recovery, live INI edits, and radius restoration
-  on shutdown when the override is enabled and still owned.
-- [ ] Record the game version, graphics settings, relevant logs and outstanding checks.
 
 ## Future ideas
 

@@ -129,10 +129,23 @@ in the same task, including any constraints passed to delegated agents.
   platform; app passes the configured bindings and logs their key/modifier values.
   Registrations and atom IDs are released on focus loss and during application
   cleanup on that same thread, including exceptional exits.
+  With the editor available, registered or polled presses arm the same timed
+  gesture. A short release toggles presentation. A one-second hold opens or
+  closes the editor and consumes the release. Mouse1 belongs to the editor
+  while its window is active. Without graphics, switching stays immediate.
+- `platform/editor_config` compares changed draft fields against the open-time
+  baseline and latest INI, then stages a replacement in the same directory.
+  Unrelated bytes survive. Ambiguous keys and conflicting edits fail the save.
+  The application requests a fresh live read after saving. The logging level
+  has a separate owner-thread setter. Copying pins a readable file and byte
+  count under the logger lock and releases the lock before clipboard access.
 - `app`: composition, polling and exception-safe shutdown. The checker classifies
   `include/app/` and `src/app/` as application internals. `app/diagnostics` reports
   the environment, settings and loaded graphics modules. `main.cpp` starts the
   worker and unloads only when the application explicitly permits it.
+  App maps settings to a renderer-owned draft. Only preview geometry flows
+  into the DX12 snapshot. Test playback bypasses the notification cooldown.
+  Explorer suspends the draft and its baseline for the next editor session.
 
 ## Renderer internals
 
@@ -181,6 +194,13 @@ library API:
   callbacks create device resources but never invoke the shader compiler.
 - `image`: WIC decoding of files or the embedded PNG resource into CPU RGBA pixels, independent of DX12 and hooks.
 - `hud_draw`: emits the ImGui draw command using HUD placement and a texture handle.
+- `editor` and `editor_panel`: the application thread owns and pumps a native
+  Win32 panel and a transparent input window over the game client. The panel
+  paints into a GDI back buffer. It neither subclasses the game window nor
+  sends text or fonts through the icon-only DX12 renderer. The editor exposes
+  value snapshots and actions, with no platform or game dependency. Focus
+  loss, client geometry changes and shutdown release the windows. The owner
+  closes the editor before tearing down observers and graphics hooks.
 
 Swapchain creation records an explicit queue association but does not select a HUD
 target. The first eligible Present must belong to the foreground, visible, unowned

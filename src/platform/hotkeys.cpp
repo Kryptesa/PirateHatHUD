@@ -12,7 +12,7 @@ struct Registration {
   bool active = false;
   bool toggle_registered = false;
   bool unload_registered = false;
-  HotkeyPress toggle;
+  detail::ToggleGesture toggle;
   HotkeyPress unload;
 };
 
@@ -95,17 +95,20 @@ bool game_is_foreground() {
     process_id == GetCurrentProcessId();
 }
 
-HotkeyActions poll_hotkeys(HotkeyBinding toggle, HotkeyBinding unload) {
+HotkeyActions
+poll_hotkeys(HotkeyBinding toggle, HotkeyBinding unload, bool editor_available, bool editor_open) {
   auto& state = registration();
   if (!game_is_foreground()) {
     if (state.active) {
       stop_hotkeys();
     }
-    return {};
+    return state.toggle.focus_lost(editor_open);
   }
 
   if (!state.active || state.toggle_binding != toggle || state.unload_binding != unload) {
-    stop_hotkeys();
+    if (state.active) {
+      stop_hotkeys();
+    }
     state.active = true;
     state.toggle_binding = toggle;
     state.unload_binding = unload;
@@ -123,15 +126,23 @@ HotkeyActions poll_hotkeys(HotkeyBinding toggle, HotkeyBinding unload) {
 
   HotkeyActions actions;
   drain_messages(state, &actions);
-  const bool poll_toggle = toggle.key != 0 && !state.toggle_registered;
+  const bool poll_toggle = toggle.key != 0 && (editor_available || !state.toggle_registered);
   const bool poll_unload = unload.key != 0 && !state.unload_registered;
   const auto modifiers = poll_toggle || poll_unload ? held_modifiers() : 0;
-  if (poll_toggle) {
-    actions.toggle = state.toggle.sample(toggle, GetAsyncKeyState(toggle.key), modifiers);
-  }
   if (poll_unload) {
     actions.unload = state.unload.sample(unload, GetAsyncKeyState(unload.key), modifiers);
   }
-  return actions;
+  detail::ToggleInput input;
+  input.binding = toggle;
+  input.unload = unload;
+  input.registered = state.toggle_registered;
+  input.editor_available = editor_available;
+  input.editor_open = editor_open;
+  input.escape_down = (editor_open || editor_available) && (GetAsyncKeyState(VK_ESCAPE) & 0x8000);
+  if (poll_toggle) {
+    input.key_state = GetAsyncKeyState(toggle.key);
+    input.modifiers = modifiers;
+  }
+  return state.toggle.sample(actions, input, detail::ToggleGesture::Clock::now());
 }
 } // namespace phi

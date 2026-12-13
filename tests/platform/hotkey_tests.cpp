@@ -52,6 +52,137 @@ int main() {
   CHECK(toggle.sample({0xA2, phi::kHotkeyShift}, held, phi::kHotkeyCtrl | phi::kHotkeyShift));
   CHECK(toggle.sample({0x05, phi::kHotkeyAlt}, held, phi::kHotkeyAlt)); // Mouse4.
 
+  using namespace std::chrono_literals;
+  using phi::HotkeyActions;
+  using phi::detail::ToggleGesture;
+  using phi::detail::ToggleInput;
+  const auto t = ToggleGesture::Clock::time_point{};
+  const auto quiet = [](HotkeyActions a) {
+    return !a.toggle && !a.editor && !a.cancel && !a.unload;
+  };
+  for (const bool registered : {false, true}) {
+    ToggleGesture gesture;
+    ToggleInput input{.binding = f9, .registered = registered, .editor_available = true};
+    const HotkeyActions press{.toggle = registered};
+    input.key_state = held;
+    CHECK(quiet(gesture.sample(press, input, t)));
+    CHECK(quiet(gesture.sample(press, input, t + 900ms)));
+    input.key_state = 0;
+    const auto tap = gesture.sample({}, input, t + 999ms);
+    CHECK(tap.toggle && !tap.editor);
+    CHECK(quiet(gesture.sample({}, input, t + 1s)));
+
+    input.key_state = held;
+    CHECK(quiet(gesture.sample(press, input, t + 2s)));
+    CHECK(quiet(gesture.sample(press, input, t + 2999ms)));
+    const auto open = gesture.sample({}, input, t + 3s);
+    CHECK(open.editor && !open.toggle);
+    input.editor_open = true;
+    CHECK(quiet(gesture.sample(press, input, t + 4s)));
+    input.key_state = 0;
+    CHECK(quiet(gesture.sample({}, input, t + 5s)));
+    input.key_state = held;
+    CHECK(quiet(gesture.sample(press, input, t + 6s)));
+    CHECK(gesture.sample({}, input, t + 7s).editor);
+    input.editor_open = false;
+    input.key_state = 0;
+    CHECK(quiet(gesture.sample({}, input, t + 8s)));
+
+    // Neither a pending press nor a button held across a focus change can fire.
+    input.key_state = held;
+    CHECK(quiet(gesture.sample(press, input, t + 9s)));
+    CHECK(quiet(gesture.focus_lost(false)));
+    CHECK(quiet(gesture.sample(press, input, t + 11s)));
+    CHECK(quiet(gesture.sample({}, input, t + 12s)));
+    input.key_state = 0;
+    CHECK(quiet(gesture.sample({}, input, t + 13s)));
+    CHECK(gesture.focus_lost(true).cancel);
+    CHECK(quiet(gesture.sample({}, input, t + 14s)));
+
+    input.key_state = held;
+    CHECK(quiet(gesture.sample(press, input, t + 15s)));
+    const auto stop = gesture.sample({.unload = true}, input, t + 16s);
+    CHECK(stop.unload && !stop.editor && !stop.toggle);
+    input.key_state = 0;
+    CHECK(quiet(gesture.sample({}, input, t + 17s)));
+
+    // Sound-only sessions keep the original immediate press behavior.
+    input.editor_available = false;
+    input.key_state = held;
+    CHECK(gesture.sample(press, input, t + 18s).toggle);
+    CHECK(quiet(gesture.sample({}, input, t + 19s)));
+    input.key_state = 0;
+    CHECK(quiet(gesture.sample({}, input, t + 20s)));
+  }
+
+  ToggleGesture quick;
+  ToggleInput registered{.binding = ctrl_k, .registered = true, .editor_available = true};
+  CHECK(quick.sample({.toggle = true}, registered, t).toggle); // Already released at dequeue.
+  registered.key_state = held;
+  registered.modifiers = phi::kHotkeyCtrl;
+  CHECK(quiet(quick.sample({}, registered, t + 1s))); // Registered keys require WM_HOTKEY.
+  CHECK(quiet(quick.sample({}, registered, t + 2s)));
+
+  ToggleGesture mouse;
+  ToggleInput side{.binding = {0x05, phi::kHotkeyAlt}, .key_state = held, .editor_available = true};
+  CHECK(quiet(mouse.sample({}, side, t)));
+  side.modifiers = phi::kHotkeyAlt;
+  CHECK(quiet(mouse.sample({}, side, t + 1s))); // Adding Alt after Mouse4 cannot arm a hold.
+  CHECK(quiet(mouse.sample({}, side, t + 2s)));
+  side.key_state = 0;
+  CHECK(quiet(mouse.sample({}, side, t + 3s)));
+  side.key_state = held;
+  CHECK(quiet(mouse.sample({}, side, t + 4s)));
+  side.modifiers = 0;
+  CHECK(mouse.sample({}, side, t + 4100ms).toggle); // Releasing Alt ends the chord.
+  side.modifiers = phi::kHotkeyAlt;
+  CHECK(quiet(mouse.sample({}, side, t + 5s)));
+  side.key_state = 0;
+  CHECK(quiet(mouse.sample({}, side, t + 6s)));
+  side.key_state = held;
+  CHECK(quiet(mouse.sample({}, side, t + 7s)));
+  CHECK(mouse.sample({}, side, t + 8s).editor);
+
+  ToggleGesture cancel;
+  ToggleInput
+    input{.binding = f9, .key_state = held, .editor_available = true, .editor_open = true};
+  CHECK(quiet(cancel.sample({}, input, t)));
+  input.escape_down = true;
+  CHECK(cancel.sample({}, input, t + 50ms).cancel);
+  CHECK(quiet(cancel.sample({}, input, t + 2s)));
+  input.key_state = 0;
+  CHECK(quiet(cancel.sample({}, input, t + 3s)));
+  input.escape_down = false;
+  CHECK(quiet(cancel.sample({}, input, t + 4s)));
+  input.escape_down = true;
+  CHECK(cancel.sample({}, input, t + 5s).cancel);
+  input.editor_open = false;
+  input.binding = {};
+  input.key_state = held;
+  CHECK(quiet(cancel.sample({.toggle = true}, input, t + 6s)));
+  CHECK(quiet(cancel.sample({}, input, t + 7s)));
+
+  // Clicking and dragging the editor cannot fire Mouse1 actions, even on a closing click.
+  ToggleGesture drag;
+  ToggleInput
+    click{.binding = {0x01}, .key_state = held, .editor_available = true, .editor_open = true};
+  CHECK(quiet(drag.sample({}, click, t)));
+  CHECK(quiet(drag.sample({}, click, t + 2s)));
+  click.editor_open = false;
+  CHECK(quiet(drag.sample({}, click, t + 3s)));
+  click.key_state = 0;
+  CHECK(quiet(drag.sample({}, click, t + 4s)));
+  click.key_state = held;
+  CHECK(quiet(drag.sample({}, click, t + 5s)));
+  CHECK(drag.sample({}, click, t + 6s).editor);
+  click.binding = f9;
+  click.unload = {0x01};
+  click.key_state = 0;
+  click.editor_open = true;
+  CHECK(quiet(drag.sample({.unload = true}, click, t + 7s)));
+  click.editor_open = false;
+  CHECK(drag.sample({.unload = true}, click, t + 8s).unload);
+
   struct Case {
     std::wstring_view text;
     phi::HotkeyBinding expected;

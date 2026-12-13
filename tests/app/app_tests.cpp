@@ -7,9 +7,11 @@
 #include "game/treasure_range.hpp"
 #include "overlay.hpp"
 #include "platform/config.hpp"
+#include "platform/editor_config.hpp"
 #include "platform/hotkeys.hpp"
 #include "platform/logger.hpp"
 #include "platform/sound.hpp"
+#include "render/editor.hpp"
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -28,6 +30,8 @@
 
 namespace {
 using HudPublications = std::vector<std::pair<unsigned, bool>>;
+using phi::render::EditorAction;
+using phi::render::EditorValues;
 
 struct Scenario {
   std::string fail;
@@ -66,6 +70,19 @@ struct Scenario {
   std::vector<unsigned> sound_play_polls;
   std::vector<unsigned> sound_stop_polls;
   std::vector<unsigned> toggle_polls;
+  std::vector<unsigned> editor_polls;
+  unsigned cancel_poll = 0;
+  bool editor_open = false;
+  EditorValues initial_editor;
+  EditorValues draft;
+  std::vector<EditorAction> editor_actions;
+  void (*edit_draft)(EditorValues&) = nullptr;
+  unsigned action_count = 0;
+  bool save_ok = true;
+  std::wstring save_path;
+  phi::EditorConfig baseline{};
+  phi::EditorConfig saved{};
+  std::vector<phi::LogLevel> changed_levels;
   unsigned polls = 0;
   std::vector<phi::TreasureState> treasure_states = {phi::TreasureState::active};
   bool overlay_started = false;
@@ -325,6 +342,22 @@ bool open_log(const std::wstring&, const LogConfig&) {
   return true;
 }
 
+bool set_log_level(LogLevel level) {
+  step("set_log_level");
+  scenario.changed_levels.push_back(level);
+  return true;
+}
+
+bool copy_current_log() {
+  step("copy_log");
+  return true;
+}
+
+bool open_log_folder() {
+  step("open_folder");
+  return true;
+}
+
 void close_log() {
   scenario.calls.emplace_back("close_log");
   scenario.log_open = false;
@@ -352,10 +385,25 @@ LiveConfig::LiveConfig(std::wstring path, const Config& initial, LogCallback log
 
 LiveSettings LiveConfig::poll(std::chrono::steady_clock::time_point) {
   ++scenario.live_config_polls;
+  if (scenario.save_ok && !scenario.save_path.empty()) {
+    settings_ = scenario.saved.settings;
+  }
   if (scenario.edit_settings) {
     scenario.edit_settings(settings_, scenario.live_config_polls);
   }
   return settings_;
+}
+
+bool save_editor_config(
+  const std::wstring& path,
+  const EditorConfig& baseline,
+  const EditorConfig& draft
+) {
+  step("save_editor");
+  scenario.save_path = path;
+  scenario.baseline = baseline;
+  scenario.saved = draft;
+  return scenario.save_ok;
 }
 
 Config read_config(const std::wstring& path) {
@@ -375,12 +423,14 @@ Config read_config(const std::wstring& path) {
   return config;
 }
 
-HotkeyActions poll_hotkeys(HotkeyBinding, HotkeyBinding) {
+HotkeyActions poll_hotkeys(HotkeyBinding, HotkeyBinding, bool editor_available, bool editor_open) {
   step("hotkeys");
 
   return {
     std::ranges::find(scenario.toggle_polls, scenario.polls) != scenario.toggle_polls.end(),
-    scenario.polls >= scenario.treasure_states.size()
+    scenario.polls >= scenario.treasure_states.size(),
+    editor_available && std::ranges::contains(scenario.editor_polls, scenario.polls),
+    editor_open && scenario.polls == scenario.cancel_poll
   };
 }
 
@@ -421,6 +471,50 @@ void SoundPlayer::stop() noexcept {
   scenario.sound_stop_polls.push_back(scenario.polls);
   scenario.calls.emplace_back("sound_stop");
 }
+
+namespace render {
+struct Editor::Window {};
+Editor::Editor() = default;
+Editor::~Editor() = default;
+
+bool Editor::show(const EditorValues& initial) {
+  step("editor_show");
+  scenario.editor_open = true;
+  scenario.initial_editor = initial;
+  scenario.draft = initial;
+  return true;
+}
+
+void Editor::close() noexcept {
+  if (scenario.editor_open) {
+    scenario.calls.emplace_back("editor_close");
+    scenario.editor_open = false;
+  }
+}
+
+bool Editor::active() const noexcept {
+  return scenario.editor_open;
+}
+
+EditorAction Editor::poll() {
+  step("editor_poll");
+  const auto index = scenario.action_count++;
+  if (index == 0 && scenario.edit_draft) {
+    scenario.edit_draft(scenario.draft);
+  }
+  return index < scenario.editor_actions.size()
+    ? scenario.editor_actions[index]
+    : EditorAction::none;
+}
+
+const EditorValues& Editor::values() const {
+  return scenario.draft;
+}
+
+void Editor::feedback(EditorMessage) {
+  step("editor_feedback");
+}
+} // namespace render
 
 bool prepare_overlay_icon(const wchar_t* path) {
   step("icon");
@@ -684,6 +778,129 @@ int main() {
   CHECK(
     scenario.hud_publications == HudPublications({{0, false}, {1, true}, {3, false}, {5, true}})
   );
+
+  const auto open_editor = [] {
+    scenario = {};
+    scenario.overlay_started = true;
+    scenario.editor_polls = {1};
+    scenario.treasure_states.assign(6, phi::TreasureState::inactive);
+    scenario.edit_draft = [](EditorValues& draft) {
+      draft.preview.x = 510;
+      draft.preview.y = -220;
+      draft.preview.scale = 1.5f;
+      draft.delay_ms = 250;
+      draft.volume = 25;
+      draft.cooldown_ms = 750;
+      draft.radius = 45;
+      draft.level = phi::LogLevel::debug;
+    };
+  };
+
+  // Preview works while toggled off. Every cancel path restores the previous HUD.
+  enum class Dismiss { button, escape, hold };
+  for (const auto dismiss : {Dismiss::button, Dismiss::escape, Dismiss::hold}) {
+    open_editor();
+    scenario.enabled = false;
+    scenario.treasure_states.assign(5, phi::TreasureState::active);
+    if (dismiss == Dismiss::button) {
+      scenario.editor_actions = {EditorAction::none, EditorAction::cancel};
+    } else if (dismiss == Dismiss::escape) {
+      scenario.cancel_poll = 3;
+    } else {
+      scenario.editor_polls.push_back(3);
+    }
+    CHECK(run() == AppExitDisposition::retain_module);
+    CHECK(scenario.initial_editor.preview.visible);
+    CHECK(scenario.initial_editor.volume == 100 && scenario.initial_editor.sound_available);
+    CHECK(!scenario.initial_editor.radius_available);
+    CHECK(
+      scenario.hud_publications == HudPublications({{0, false}, {1, true}, {2, true}, {3, false}})
+    );
+    CHECK(scenario.hud == phi::HudState{});
+    CHECK(!has("save_editor") && !has("set_log_level") && !has("sound_play"));
+    CHECK(!scenario.editor_open && before("editor_close", "overlay_stop"));
+  }
+
+  open_editor();
+  scenario.treasure_range = {true, 20};
+  scenario.editor_actions = {EditorAction::none, EditorAction::apply};
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(scenario.initial_editor.radius_available && scenario.initial_editor.radius == 20);
+  CHECK(scenario.save_path == scenario.config_path);
+  CHECK(scenario.baseline.settings.treasure_radius == 20);
+  CHECK(scenario.baseline.settings.sound_volume_percent == 100);
+  CHECK(scenario.baseline.level == phi::LogLevel::info);
+  CHECK(scenario.saved.settings.x == 510 && scenario.saved.settings.y == -220);
+  CHECK(scenario.saved.settings.scale == 1.5f && !scenario.saved.settings.force_show);
+  CHECK(scenario.saved.settings.show_delay_ms == 250);
+  CHECK(scenario.saved.settings.sound_volume_percent == 25);
+  CHECK(scenario.saved.settings.sound_cooldown_ms == 750);
+  CHECK(scenario.saved.settings.treasure_radius == 45);
+  CHECK(scenario.saved.level == phi::LogLevel::debug);
+  CHECK(scenario.changed_levels == std::vector<phi::LogLevel>{phi::LogLevel::debug});
+  CHECK(before("save_editor", "editor_close") && !scenario.editor_open);
+  CHECK(!scenario.applied_radii.empty() && scenario.applied_radii.back() == 45);
+  CHECK(!scenario.hud.visible);
+
+  // Failed Apply leaves the draft editable and the previous runtime values intact.
+  open_editor();
+  scenario.save_ok = false;
+  scenario.treasure_range = {true, 20};
+  scenario.editor_actions = {EditorAction::apply, EditorAction::apply, EditorAction::cancel};
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(std::ranges::count(scenario.calls, "save_editor") == 2);
+  CHECK(before("save_editor", "editor_feedback") && before("editor_feedback", "editor_close"));
+  CHECK(scenario.saved.settings.x == 510 && scenario.saved.settings.treasure_radius == 45);
+  CHECK(!has("set_log_level") && !scenario.editor_open);
+  CHECK(scenario.applied_radii == std::vector<float>(6, 20));
+  CHECK(scenario.hud == phi::HudState{});
+
+  open_editor();
+  scenario.editor_actions = {
+    EditorAction::test_sound,
+    EditorAction::copy_log,
+    EditorAction::open_folder,
+    EditorAction::cancel
+  };
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(scenario.sound_gains == std::vector<float>{0.25f});
+  CHECK(scenario.sound_play_polls == std::vector<unsigned>{2});
+  CHECK(has("copy_log") && has("open_folder") && !has("save_editor"));
+
+  // Opening Explorer suspends the draft until the next hold, including its conflict baseline.
+  open_editor();
+  scenario.editor_polls.push_back(3);
+  scenario.editor_actions = {EditorAction::open_folder, EditorAction::apply};
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(scenario.initial_editor.preview.x == 510);
+  CHECK(scenario.baseline.settings.x == 350 && scenario.saved.settings.x == 510);
+  CHECK(std::ranges::count(scenario.calls, "editor_close") == 2);
+
+  // A mute committed on the detection tick is effective before sound dispatch.
+  open_editor();
+  scenario.edit_draft = [](EditorValues& draft) { draft.volume = 0; };
+  scenario.treasure_states[1] = phi::TreasureState::active;
+  scenario.editor_actions = {EditorAction::apply};
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(!has("sound_play") && scenario.saved.settings.sound_volume_percent == 0);
+
+  // Detections during preview must not replay when the editor closes.
+  open_editor();
+  scenario.treasure_states.assign(6, phi::TreasureState::active);
+  scenario.editor_actions = {EditorAction::none, EditorAction::cancel};
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(!has("sound_play"));
+
+  // An unload during a preview releases the editor before graphics shutdown.
+  open_editor();
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(!scenario.editor_open && before("editor_close", "overlay_stop"));
+  CHECK(!has("save_editor"));
+
+  open_editor();
+  scenario.overlay_started = false;
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(!has("editor_show"));
 
   // A single edit moves and scales the visible icon without replaying the notification.
   scenario = {};

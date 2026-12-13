@@ -29,9 +29,40 @@ behind when it is later uninstalled. If that happens, check `bin64` for `PirateH
 
 ## Settings and hotkeys
 
-**Version note.** Live icon settings, live sound cooldown and automatic PNG
+**Version note.** The settings editor, live icon settings, live sound cooldown and automatic PNG
 fallback are part of the upcoming 1.3.0 update. In the published 1.2.10 build,
 only notification volume and the startup-enabled hat radius reload during play.
+
+### In-game editor (1.3.0)
+
+Hold the toggle binding (F9 by default) for one second to open the editor.
+A quick tap toggles the HUD and sound on release. Holding the key keeps the
+toggle state intact, even if the HUD is currently off. A custom combination
+such as Ctrl+K works the same way. An empty binding disables both gestures.
+
+- Drag the title bar to move the panel. Drag the preview icon or click a
+  number, type a value and press Enter. Negative Y anchors to the bottom.
+  Scroll inside the panel to reach the lower sections on smaller screens.
+- Preview is temporary and leaves `force_show` alone. Test Sound uses the
+  draft volume and game volume. Enable the radius override in the INI before
+  launch to edit its range. Reset changes the draft only.
+- Apply saves changed fields to the active INI. A conflicting edit or failed
+  write leaves the draft open. If another editor replaces the file during the
+  final save operation, check for a recovery copy ending in `.tmp.bak` beside the INI.
+  Cancel, Escape, the close button, a second hold
+  or switching away from the game discards unsaved changes.
+- Expand Diagnostics to select Off, Normal (Info) or Detailed (Debug).
+  Changes take effect on Apply. Manual Trace, Warn and Error levels remain
+  intact when editing unrelated fields. Copy Log copies the current file
+  as text. Open Folder opens Explorer and suspends the draft until the next hold.
+
+The editor uses a Windows panel over the game. Use windowed or borderless mode
+if exclusive fullscreen hides it. While editing, Mouse1 is reserved for the
+panel, including when bound to toggle or unload. Close with Escape first.
+Sound-only sessions and sessions without graphics hooks keep immediate toggling
+and INI editing. No additional key is reserved.
+
+### INI settings
 
 Edit `PirateHatHUD.ini` next to the ASI. Save the file during gameplay to adjust
 the icon, sound and optional hat radius. The table below lists which settings
@@ -83,9 +114,9 @@ next game launch. **Live** means saved edits apply without restarting.
 | `sound.volume_percent` | `100` | Additional volume after game master/effects scaling: 0-100 percent. Zero mutes; 50 halves amplitude. | Live, about 1 second |
 | `treasure.enabled` | `0` | Optional hat range override: `0` off, `1` on. When off at startup, no radius lookup, write or settings polling occurs. | Restart |
 | `treasure.radius` | `15` | Hat detection radius: 1-1000 meters; decimals allowed. For example, 30 doubles the stock range. | Live, about 2 seconds, if enabled at startup |
-| `hotkeys.toggle` | `F9` | Toggle the icon and sound. Any key or combination described below; empty disables. Does not change hat range. | Restart |
+| `hotkeys.toggle` | `F9` | Tap to toggle the icon and sound. Hold for the editor. An empty value disables both. Does not change hat range. | Restart |
 | `hotkeys.unload` | `F10` | Stop the mod until the next launch and restore its radius override. Any key or combination described below; empty disables. | Restart |
-| `logging.level` | `info` | Log detail: trace, debug, info, warn, error, off. State transitions and detailed diagnostics require debug or trace. | Restart |
+| `logging.level` | `info` | Log detail: trace, debug, info, warn, error, off. State transitions and detailed diagnostics require debug or trace. | Live via editor, restart for manual INI edits |
 | `logging.max_file_size_mb` | `5` | Maximum size of one log file: 1-100 MB. Logs also rotate at startup. | Restart |
 | `logging.max_files` | `3` | Total log files to keep, including the current file: 1-20. | Restart |
 
