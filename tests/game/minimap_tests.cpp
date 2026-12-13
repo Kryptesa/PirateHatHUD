@@ -243,24 +243,28 @@ int test_layout(phi::detail::UiLayout layout, uintptr_t name_offset) {
   CHECK(sample() == MinimapState::unknown);
   CHECK(detail::sample_minimap(0, read, &location, layout) == MinimapState::unknown);
   CHECK(detail::sample_minimap(module, read, nullptr, layout) == MinimapState::unknown);
+  return 0;
+}
 
+int main() {
+  using namespace phi;
+  using phi::detail::UiLayout;
+  const auto ui_root = resolve_ui_root();
+  CHECK(!ui_root.available()); // The standalone process has no game image.
   MinimapObserver observer;
   CHECK(observer.state() == MinimapState::unknown);
   unsigned changes = 0;
   auto subscription = observer.subscribe([&](const auto&) { ++changes; });
-  CHECK(!observer.start()); // No CrimsonDesert.exe in this standalone test process.
+  CHECK(!observer.start(ui_root));
   observer.poll();
   CHECK(observer.state() == MinimapState::unknown);
   CHECK(changes == 0);
   observer.stop();
   observer.stop();
   observer.poll();
-  CHECK(!observer.start());
-  return 0;
-}
+  CHECK(!observer.start(UiRootLocation{}));
+  CHECK(changes == 0);
 
-int main() {
-  using phi::detail::UiLayout;
   if (const auto result = test_layout(UiLayout::original, 0xF8)) {
     return result;
   }

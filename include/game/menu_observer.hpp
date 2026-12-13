@@ -3,6 +3,7 @@
 #include "core/log.hpp"
 #include "core/signal.hpp"
 #include "game/observer_state.hpp"
+#include "game/ui_root.hpp"
 #include <functional>
 #include <memory>
 
@@ -14,7 +15,7 @@ public:
   MenuObserver(const MenuObserver&) = delete;
   MenuObserver& operator=(const MenuObserver&) = delete;
 
-  bool start();
+  bool start(const UiRootLocation& location);
 
   void poll();
 

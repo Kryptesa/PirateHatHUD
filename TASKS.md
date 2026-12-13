@@ -29,13 +29,13 @@ the same INI reader. Keep each stage in a focused commit with regression tests.
 
 ### 3. Application and observer lifecycle
 
-- [ ] Move environment and loaded-module diagnostics out of `src/app.cpp`.
-- [ ] Give the icon and sound a single source of truth for F9 enablement.
+- [x] Move environment and loaded-module diagnostics out of `src/app.cpp`.
+- [x] Give the icon and sound a single source of truth for F9 enablement.
   Keep the radius override independent of F9.
-- [ ] Simplify the `AppSession` loop while preserving observer polling order,
+- [x] Simplify the `AppSession` loop while preserving observer polling order,
   hotkey handling and shutdown behavior.
-- [ ] Publish the initial `HudState` and subsequent snapshots only when they change.
-- [ ] Resolve the shared UI root slot once per session. Keep live object validation
+- [x] Publish the initial `HudState` and subsequent snapshots only when they change.
+- [x] Resolve the shared UI root slot once per session. Keep live object validation
   and layout selection independent for the minimap and menu observers.
 
 ## 1.3.0 — Live configuration

@@ -1,5 +1,6 @@
 #include "game/shared/ui_root_scan.hpp"
 #include "game/shared/address.hpp"
+#include "game/ui_root.hpp"
 
 namespace phi {
 
@@ -84,5 +85,16 @@ UiRootScanResult find_ui_root_slot(HMODULE game) {
   }
 
   return result;
+}
+
+UiRootLocation resolve_ui_root() {
+  const auto module = GetModuleHandleW(L"CrimsonDesert.exe");
+  const auto scan = find_ui_root_slot(module);
+  UiRootLocation location;
+  if (scan.status == ScanStatus::found) {
+    location.module_ = reinterpret_cast<uintptr_t>(module);
+    location.slot_ = scan.root_slot;
+  }
+  return location;
 }
 } // namespace phi

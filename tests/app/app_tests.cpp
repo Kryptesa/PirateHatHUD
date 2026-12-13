@@ -2,6 +2,7 @@
 #include "game/treasure_observer.hpp"
 #include "game/minimap_observer.hpp"
 #include "game/menu_observer.hpp"
+#include "game/ui_root.hpp"
 #include "game/audio_volume_observer.hpp"
 #include "game/treasure_range.hpp"
 #include "overlay.hpp"
@@ -25,6 +26,8 @@
   } while (false)
 
 namespace {
+using HudPublications = std::vector<std::pair<unsigned, bool>>;
+
 struct Scenario {
   std::string fail;
   std::wstring config_path;
@@ -32,10 +35,14 @@ struct Scenario {
   bool embedded_icon = false;
   std::vector<std::string> calls;
   std::vector<std::string> messages;
+  phi::LogLevel log_level = phi::LogLevel::info;
   bool icon_valid = true;
+  const phi::UiRootLocation* minimap_location = nullptr;
+  bool shared_ui_location = false;
   phi::Signal<phi::MinimapStateChanged>* minimap_signal = nullptr;
   unsigned minimap_subscriber_calls = 0;
   bool hud_visible = false;
+  HudPublications hud_publications;
   phi::MinimapState minimap_state = phi::MinimapState::visible;
   bool force_show = false;
   bool show_icon = true;
@@ -122,6 +129,7 @@ TreasureRange::TreasureRange(LogCallback)
   : impl_(std::make_unique<Impl>()) {}
 TreasureRange::~TreasureRange() = default;
 void TreasureRange::poll(float radius) {
+  step("range_poll");
   scenario.applied_radii.push_back(radius);
 }
 void TreasureRange::stop() noexcept {
@@ -147,6 +155,12 @@ AudioVolumeState AudioVolumeObserver::state() const {
   return scenario.volumes
     [std::min<size_t>(scenario.polls ? scenario.polls - 1 : 0, scenario.volumes.size() - 1)];
 }
+
+UiRootLocation resolve_ui_root() {
+  step("resolve_ui_root");
+  return {};
+}
+
 struct MenuObserver::Impl {
   Signal<MenuStateChanged> changes;
   bool stopped = false;
@@ -161,8 +175,10 @@ MenuObserver::~MenuObserver() {
   stop();
 }
 
-bool MenuObserver::start() {
+bool MenuObserver::start(const UiRootLocation& location) {
   step("menu_start");
+  scenario.shared_ui_location = scenario.minimap_location == &location;
+  scenario.minimap_location = nullptr;
 
   return false;
 }
@@ -207,8 +223,9 @@ MinimapObserver::~MinimapObserver() {
   scenario.minimap_signal = nullptr;
 }
 
-bool MinimapObserver::start() {
+bool MinimapObserver::start(const UiRootLocation& location) {
   step("minimap_start");
+  scenario.minimap_location = &location;
 
   return true;
 }
@@ -335,6 +352,7 @@ Config read_config(const std::wstring& path) {
   scenario.config_path = path;
   step("config");
   Config config;
+  config.logging.level = scenario.log_level;
   config.force_show = scenario.force_show;
   config.show_icon = scenario.show_icon;
   config.enabled = scenario.enabled;
@@ -405,6 +423,7 @@ bool prepare_overlay_icon(const wchar_t* path) {
 void set_overlay_hud(const HudState& hud) {
   step("hud");
   scenario.hud_visible = hud.visible;
+  scenario.hud_publications.emplace_back(scenario.polls, hud.visible);
 }
 
 void set_overlay_log(LogCallback logger) {
@@ -523,8 +542,14 @@ int main() {
     CHECK(entry != scenario.messages.end());
     CHECK(entry->substr(std::string(prefix).size()).find_first_of("\\/:") == std::string::npos);
   }
-  CHECK(before("minimap_poll", "hotkeys"));
-  CHECK(before("menu_poll", "hotkeys"));
+  CHECK(before("hud", "overlay_start"));
+  CHECK(std::ranges::count(scenario.calls, "resolve_ui_root") == 1);
+  CHECK(before("resolve_ui_root", "minimap_start"));
+  CHECK(before("minimap_start", "menu_start") && scenario.shared_ui_location);
+  CHECK(before("poll", "minimap_poll"));
+  CHECK(before("minimap_poll", "menu_poll"));
+  CHECK(before("menu_poll", "audio_volume_poll"));
+  CHECK(before("audio_volume_poll", "hotkeys"));
   CHECK(before("hotkeys_stop", "observer_stop"));
   CHECK(before("range_stop", "observer_stop"));
   CHECK(before("menu_stop", "overlay_stop"));
@@ -537,6 +562,19 @@ int main() {
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "hotkeys_stop") == 1);
   CHECK(!has("sound_play") && !has("sound_stop")); // Immediate unload suppresses audio.
 
+  constexpr auto before_hooks = "Graphics module snapshot before hook startup";
+  constexpr auto after_hooks = "Graphics module snapshot after hook startup";
+  CHECK(std::ranges::count(scenario.messages, before_hooks) == 0);
+  CHECK(std::ranges::count(scenario.messages, after_hooks) == 0);
+  for (bool show_icon : {false, true}) {
+    scenario = {};
+    scenario.log_level = phi::LogLevel::debug;
+    scenario.show_icon = show_icon;
+    CHECK(run() == AppExitDisposition::unload_allowed);
+    CHECK(std::ranges::count(scenario.messages, before_hooks) == (show_icon ? 1 : 0));
+    CHECK(std::ranges::count(scenario.messages, after_hooks) == (show_icon ? 1 : 0));
+  }
+
   scenario = {};
   scenario.enabled = false;
   scenario.sound_enabled = false;
@@ -547,6 +585,7 @@ int main() {
   CHECK(scenario.applied_radii.empty());
   CHECK(!has("audio_volume_start") && !has("audio_volume_poll"));
   CHECK(!scenario.hud_visible && !has("sound_play"));
+  CHECK(scenario.hud_publications == HudPublications({{0, false}}));
   CHECK(before("range_stop", "observer_stop"));
 
   scenario = {};
@@ -558,6 +597,7 @@ int main() {
     {phi::TreasureState::inactive, phi::TreasureState::inactive, phi::TreasureState::inactive};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.applied_radii == std::vector<float>({30, 40, 50}));
+  CHECK(before("range_poll", "poll"));
   CHECK(scenario.live_config_polls == 3);
   CHECK(!scenario.hud_visible && !has("sound_play"));
   CHECK(before("range_stop", "observer_stop"));
@@ -567,8 +607,26 @@ int main() {
     {phi::TreasureState::active, phi::TreasureState::active, phi::TreasureState::active};
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(std::count(scenario.calls.begin(), scenario.calls.end(), "sound_play") == 1);
+  CHECK(scenario.hud_publications == HudPublications({{0, false}, {1, true}}));
+  CHECK(std::ranges::count(scenario.calls, "resolve_ui_root") == 1);
+  CHECK(scenario.shared_ui_location);
   CHECK(scenario.sound_stop_polls == std::vector<unsigned>{3});
   CHECK(before("sound_stop", "overlay_stop"));
+
+  // Only actual visibility changes reach the renderer, even across repeated samples.
+  scenario = {};
+  scenario.treasure_states = {
+    phi::TreasureState::active,
+    phi::TreasureState::active,
+    phi::TreasureState::inactive,
+    phi::TreasureState::inactive,
+    phi::TreasureState::active,
+    phi::TreasureState::active
+  };
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(
+    scenario.hud_publications == HudPublications({{0, false}, {1, true}, {3, false}, {5, true}})
+  );
 
   scenario = {};
   scenario.sound_enabled = false;
@@ -683,12 +741,18 @@ int main() {
   // Stop each queued play once, even across many suppressed polls and shutdown.
   scenario = {};
   scenario.sound_cooldown_ms = 0;
+  scenario.treasure_range = {true, 30};
   scenario.toggle_polls = {2, 6, 8};
   scenario.treasure_states.assign(11, phi::TreasureState::active);
   scenario.treasure_states[5] = phi::TreasureState::inactive;
   CHECK(run() == AppExitDisposition::unload_allowed);
   CHECK(scenario.sound_play_polls == std::vector<unsigned>({1, 7}));
   CHECK(scenario.sound_stop_polls == std::vector<unsigned>({2, 8}));
+  CHECK(
+    scenario.hud_publications ==
+    HudPublications({{0, false}, {1, true}, {2, false}, {7, true}, {8, false}})
+  );
+  CHECK(scenario.applied_radii == std::vector<float>(11, 30));
 
   for (int suppression = 0; suppression < 7; ++suppression) {
     scenario = {};
@@ -740,6 +804,7 @@ int main() {
          "poll",
          "subscriber",
          "minimap_subscribe",
+         "resolve_ui_root",
          "minimap_start",
          "minimap_poll",
          "minimap_subscriber",

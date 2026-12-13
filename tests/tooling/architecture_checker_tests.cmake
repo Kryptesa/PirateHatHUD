@@ -88,3 +88,11 @@ file(WRITE "${TEST_ROOT}/nested_game_to_scanner/include/pattern_scan.hpp" "#prag
 check_case(nested_game_to_scanner src/game/menu/scan.cpp "#include \"pattern_scan.hpp\"\n" "PASS")
 file(WRITE "${TEST_ROOT}/nested_game_to_config/include/platform/config.hpp" "#pragma once\n")
 check_case(nested_game_to_config src/game/audio/memory.cpp "#include \"platform/config.hpp\"\n" "forbidden include")
+
+# App internals can use platform services but are private to the application.
+file(WRITE "${TEST_ROOT}/app_diagnostics/include/app/diagnostics.hpp" "#pragma once\n")
+file(WRITE "${TEST_ROOT}/app_diagnostics/include/platform/config.hpp" "#pragma once\n")
+check_case(app_diagnostics src/app/diagnostics.cpp
+  "#include \"app/diagnostics.hpp\"\n#include \"platform/config.hpp\"\n" "PASS")
+file(WRITE "${TEST_ROOT}/platform_to_app/include/app/diagnostics.hpp" "#pragma once\n")
+check_case(platform_to_app src/platform/bad.cpp "#include \"app/diagnostics.hpp\"\n" "forbidden include")

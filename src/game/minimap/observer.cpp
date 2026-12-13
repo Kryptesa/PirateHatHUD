@@ -1,8 +1,6 @@
 #include "game/minimap_observer.hpp"
 #include "game/minimap/memory.hpp"
 #include "game/shared/memory_reader.hpp"
-#include <Windows.h>
-#include "game/shared/ui_root_scan.hpp"
 
 namespace phi {
 struct MinimapObserver::Impl {
@@ -26,20 +24,18 @@ MinimapObserver::~MinimapObserver() {
   stop();
 }
 
-bool MinimapObserver::start() {
+bool MinimapObserver::start(const UiRootLocation& location) {
   if (impl_->running) {
     return true;
   }
 
-  impl_->module = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"CrimsonDesert.exe"));
+  impl_->module = location.module_;
   impl_->logged_sample = false;
-  auto module = reinterpret_cast<HMODULE>(impl_->module);
-  auto scan = find_ui_root_slot(module);
-  impl_->running = scan.status == ScanStatus::found;
+  impl_->running = location.available();
 
   if (impl_->running) {
-    impl_->identities = detail::make_ui_identity_cache(reinterpret_cast<uintptr_t>(module));
-    impl_->identities.root_slot = scan.root_slot;
+    impl_->identities = detail::make_ui_identity_cache(impl_->module);
+    impl_->identities.root_slot = location.slot_;
   }
 
   if (impl_->logger) {

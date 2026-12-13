@@ -6,11 +6,12 @@
 #include <optional>
 
 namespace phi {
-// Updated and queried by the application thread; the renderer receives a copy of hud_state().
+// The application supplies the current mod toggle when taking a HUD snapshot.
 class TreasureIndicator {
 public:
+  using Clock = std::chrono::steady_clock;
+
   TreasureIndicator(
-    bool enabled,
     bool force_show,
     int x,
     int y,
@@ -22,18 +23,14 @@ public:
   void set_treasure_state(TreasureState state);
 
   void set_minimap_state(MinimapState state);
-  using Clock = std::chrono::steady_clock;
 
   void set_menu_state(MenuState state);
 
   void update(Clock::time_point now = Clock::now());
 
-  void toggle();
-
-  HudState hud_state() const;
+  HudState hud_state(bool enabled) const;
 
 private:
-  bool enabled_;
   bool show_icon_;
   bool force_show_;
   TreasureState treasure_state_ = TreasureState::unknown;

@@ -8,87 +8,94 @@
   } while (false)
 
 int main() {
-  phi::TreasureIndicator indicator(true, false, 123, -45, 1.5f, 0);
+  phi::TreasureIndicator indicator(false, 123, -45, 1.5f, 0);
   indicator.set_menu_state(phi::MenuState::closed);
-  CHECK(!(indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(!indicator.hud_state(true).visible);
 
   indicator.set_treasure_state(phi::TreasureState::inactive);
-  CHECK(!(indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(!indicator.hud_state(true).visible);
 
   indicator.set_treasure_state(phi::TreasureState::active);
-  CHECK(!(indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(!indicator.hud_state(true).visible);
 
   indicator.set_minimap_state(phi::MinimapState::visible);
-  CHECK((indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(indicator.hud_state(true).visible);
 
-  indicator.toggle();
-  CHECK(!(indicator.update(), indicator.hud_state().visible));
-
-  indicator.toggle();
-  CHECK((indicator.update(), indicator.hud_state().visible));
+  CHECK(!indicator.hud_state(false).visible);
+  CHECK(indicator.hud_state(true).visible);
 
   indicator.set_treasure_state(phi::TreasureState::unknown);
-  CHECK(!(indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(!indicator.hud_state(true).visible);
 
   indicator.set_treasure_state(phi::TreasureState::active);
   indicator.set_minimap_state(phi::MinimapState::hidden);
-  CHECK(!(indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(!indicator.hud_state(true).visible);
 
   indicator.set_minimap_state(phi::MinimapState::unknown);
-  CHECK(!(indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(!indicator.hud_state(true).visible);
 
   indicator.set_minimap_state(phi::MinimapState::visible);
-  CHECK((indicator.update(), indicator.hud_state().visible));
+  indicator.update();
+  CHECK(indicator.hud_state(true).visible);
 
-  const auto hud = indicator.hud_state();
-  CHECK(hud.x == 123);
-  CHECK(hud.y == -45);
-  CHECK(hud.scale == 1.5f);
+  const auto hud = indicator.hud_state(true);
+  CHECK((hud == phi::HudState{true, 123, -45, 1.5f}));
+  CHECK((hud != phi::HudState{false, 123, -45, 1.5f}));
+  CHECK((hud != phi::HudState{true, 124, -45, 1.5f}));
+  CHECK((hud != phi::HudState{true, 123, -44, 1.5f}));
+  CHECK((hud != phi::HudState{true, 123, -45, 2.0f}));
 
-  phi::TreasureIndicator forced(true, true, 0, 0, 1.0f, 0);
+  phi::TreasureIndicator forced(true, 0, 0, 1.0f, 0);
   forced.set_menu_state(phi::MenuState::closed);
-  CHECK(!(forced.update(), forced.hud_state().visible));
+  forced.update();
+  CHECK(!forced.hud_state(true).visible);
 
   forced.set_minimap_state(phi::MinimapState::hidden);
-  CHECK(!(forced.update(), forced.hud_state().visible));
+  forced.update();
+  CHECK(!forced.hud_state(true).visible);
 
   forced.set_minimap_state(phi::MinimapState::visible);
-  CHECK((forced.update(), forced.hud_state().visible));
+  forced.update();
+  CHECK(forced.hud_state(true).visible);
 
   forced.set_treasure_state(phi::TreasureState::inactive);
-  CHECK((forced.update(), forced.hud_state().visible));
+  forced.update();
+  CHECK(forced.hud_state(true).visible);
 
-  forced.toggle();
-  CHECK(!(forced.update(), forced.hud_state().visible));
+  CHECK(!forced.hud_state(false).visible);
 
   forced.set_treasure_state(phi::TreasureState::active);
-  CHECK(!(forced.update(), forced.hud_state().visible));
+  CHECK(!forced.hud_state(false).visible);
 
-  forced.toggle();
-  CHECK((forced.update(), forced.hud_state().visible));
+  forced.update();
+  CHECK(forced.hud_state(true).visible);
 
-  phi::TreasureIndicator disabled(false, false, 350, -310, 1.0f, 0);
+  phi::TreasureIndicator disabled(false, 350, -310, 1.0f, 0);
   disabled.set_menu_state(phi::MenuState::closed);
   disabled.set_treasure_state(phi::TreasureState::active);
-  CHECK(!(disabled.update(), disabled.hud_state().visible));
+  disabled.update();
+  CHECK(!disabled.hud_state(false).visible);
 
   disabled.set_minimap_state(phi::MinimapState::visible);
-  disabled.toggle();
-  CHECK((disabled.update(), disabled.hud_state().visible));
+  disabled.update();
+  CHECK(!disabled.hud_state(false).visible);
+  CHECK(disabled.hud_state(true).visible);
 
   for (bool force_show : {false, true}) {
-    phi::TreasureIndicator hidden(true, force_show, 123, -45, 1.5f, 0, false);
+    phi::TreasureIndicator hidden(force_show, 123, -45, 1.5f, 0, false);
     hidden.set_treasure_state(phi::TreasureState::active);
     hidden.set_minimap_state(phi::MinimapState::visible);
     hidden.set_menu_state(phi::MenuState::closed);
     hidden.update();
-    CHECK(!hidden.hud_state().visible);
-    hidden.toggle();
-    hidden.update();
-    CHECK(!hidden.hud_state().visible);
-    hidden.toggle();
-    hidden.update();
-    CHECK(!hidden.hud_state().visible); // F9 cannot override the icon preference.
+    CHECK(!hidden.hud_state(false).visible);
+    CHECK(!hidden.hud_state(true).visible); // F9 cannot override the icon preference.
   }
 
   using Clock = phi::TreasureIndicator::Clock;
@@ -96,9 +103,9 @@ int main() {
   const auto t = Clock::time_point{};
 
   for (bool menu_first : {false, true}) {
-    phi::TreasureIndicator timed(true, true, 0, 0, 1);
+    phi::TreasureIndicator timed(true, 0, 0, 1);
     timed.update(t);
-    CHECK(!timed.hud_state().visible);
+    CHECK(!timed.hud_state(true).visible);
 
     if (menu_first) {
       timed.set_menu_state(phi::MenuState::closed);
@@ -107,7 +114,7 @@ int main() {
     }
 
     timed.update(t + 2s);
-    CHECK(!timed.hud_state().visible);
+    CHECK(!timed.hud_state(true).visible);
 
     if (menu_first) {
       timed.set_minimap_state(phi::MinimapState::visible);
@@ -117,13 +124,14 @@ int main() {
 
     timed.update(t + 3s);
     timed.update(t + 3999ms);
-    CHECK(!timed.hud_state().visible);
+    CHECK(!timed.hud_state(true).visible);
 
     timed.update(t + 4s);
-    CHECK(timed.hud_state().visible);
+    CHECK(!timed.hud_state(false).visible);
+    CHECK(timed.hud_state(true).visible); // F9 does not restart the return delay.
 
     timed.set_menu_state(phi::MenuState::open);
-    CHECK(!timed.hud_state().visible);
+    CHECK(!timed.hud_state(true).visible);
 
     timed.set_menu_state(phi::MenuState::closed);
     timed.update(t + 5s);
@@ -131,10 +139,10 @@ int main() {
     timed.set_minimap_state(phi::MinimapState::visible);
     timed.update(t + 5500ms);
     timed.update(t + 6s);
-    CHECK(!timed.hud_state().visible);
+    CHECK(!timed.hud_state(true).visible);
 
     timed.update(t + 6500ms);
-    CHECK(timed.hud_state().visible);
+    CHECK(timed.hud_state(true).visible);
 
     for (bool menu_unknown : {false, true}) {
       if (menu_unknown) {
@@ -144,15 +152,15 @@ int main() {
       }
 
       timed.update(t + 10s);
-      CHECK(!timed.hud_state().visible);
+      CHECK(!timed.hud_state(true).visible);
 
       timed.set_menu_state(phi::MenuState::closed);
       timed.set_minimap_state(phi::MinimapState::visible);
       timed.update(t + 11s);
-      CHECK(!timed.hud_state().visible);
+      CHECK(!timed.hud_state(true).visible);
 
       timed.update(t + 12s);
-      CHECK(timed.hud_state().visible);
+      CHECK(timed.hud_state(true).visible);
     }
   }
 }

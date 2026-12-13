@@ -4,7 +4,6 @@
 #include "game/shared/memory_reader.hpp"
 #include "game/shared/observer_hooks.hpp"
 #include "game/menu/scan.hpp"
-#include "game/shared/ui_root_scan.hpp"
 #include <Windows.h>
 #include <safetyhook.hpp>
 #include <atomic>
@@ -106,7 +105,7 @@ MenuObserver::~MenuObserver() {
   stop();
 }
 
-bool MenuObserver::start() {
+bool MenuObserver::start(const UiRootLocation& location) {
   auto& impl = *impl_;
 
   if (impl.running) {
@@ -117,6 +116,13 @@ bool MenuObserver::start() {
     return false;
   }
 
+  if (!location.available()) {
+    if (impl.logger) {
+      impl.logger(LogLevel::warn, "Menu observer unavailable: executable/root slot invalid");
+    }
+    return false;
+  }
+
   bool available = false;
 
   if (!g_claimed.compare_exchange_strong(available, true)) {
@@ -124,9 +130,8 @@ bool MenuObserver::start() {
   }
 
   impl.claimed = true;
-  auto module = GetModuleHandleW(L"CrimsonDesert.exe");
   impl.log_debug("Menu instruction scan begin");
-  auto scan = find_menu_hook_sites(module);
+  const auto scan = find_menu_hook_sites(reinterpret_cast<HMODULE>(location.module_));
   impl.log_debug("Menu instruction scan returned");
 
   if (scan.status != ScanStatus::found) {
@@ -142,19 +147,9 @@ bool MenuObserver::start() {
     return false;
   }
 
-  impl.module = reinterpret_cast<uintptr_t>(module);
-  impl.log_debug("Menu UI slot scan begin");
-  auto root_scan = find_ui_root_slot(module);
-  impl.log_debug("Menu UI slot scan returned");
-
-  if (root_scan.status != ScanStatus::found) {
-    stop();
-
-    return false;
-  }
-
-  impl.identities = detail::make_ui_identity_cache(reinterpret_cast<uintptr_t>(module));
-  impl.identities.root_slot = root_scan.root_slot;
+  impl.module = location.module_;
+  impl.identities = detail::make_ui_identity_cache(impl.module);
+  impl.identities.root_slot = location.slot_;
   impl.state_offset = scan.state_offset;
   impl.log_debug("Menu initial state sample begin");
   const auto root = impl.resolve_root();

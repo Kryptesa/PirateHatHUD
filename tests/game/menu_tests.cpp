@@ -348,12 +348,20 @@ int main() {
   capture.reset();
   CHECK(capture.take() == 0);
 
+  const auto ui_root = resolve_ui_root();
+  CHECK(!ui_root.available()); // The standalone process has no game image.
   MenuObserver observer;
+  unsigned changes = 0;
+  auto subscription = observer.subscribe([&](const auto&) { ++changes; });
   CHECK(observer.state() == MenuState::unknown);
-  CHECK(!observer.start());
+  CHECK(!observer.start(ui_root));
 
   observer.poll();
   CHECK(observer.state() == MenuState::unknown);
-  CHECK(!observer.stop().module_must_remain_loaded);
-  CHECK(!observer.start());
+  CHECK(changes == 0);
+  const auto stopped = observer.stop();
+  CHECK(stopped.hooks_disabled && !stopped.module_must_remain_loaded);
+  CHECK(!observer.start(UiRootLocation{}));
+  observer.poll();
+  CHECK(changes == 0);
 }

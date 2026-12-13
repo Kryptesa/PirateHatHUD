@@ -47,7 +47,8 @@ in the same task, including any constraints passed to delegated agents.
   types, hook sites or field offsets; dependencies on `game` are forbidden.
 - `game/treasure/scan` and `game/menu/scan`: feature-specific hook signatures;
   menu scanning also validates the state displacement.
-  `game/shared/ui_root_scan`: launcher signature, RIP operand extraction and UI slot checks.
+  `game/shared/ui_root_scan` resolves the launcher signature, decodes the RIP operand
+  and validates the UI slot for the public `game/ui_root.hpp` interface.
   `game/treasure/patterns.hpp` holds the treasure constants. These use the generic scanner
   and expose explicit functions instead of boolean selectors.
 - `game_observers`: game-specific scanning, hooks and safe memory reads. Public entry
@@ -60,7 +61,12 @@ in the same task, including any constraints passed to delegated agents.
   `shared/` contains guarded memory access, address arithmetic, UI identity resolution
   and hook retention used across observers. Feature-specific signatures and layout
   checks stay with their owner. Headers and implementations mirror these paths.
-  The minimap and menu observers each confirm their UI layout from live objects.
+  The application calls `resolve_ui_root()` once per session and passes the same
+  `UiRootLocation` to both `MinimapObserver::start` and `MenuObserver::start`.
+  The location contains only the game image base and the validated slot address.
+  Each observer copies those values, maintains its own identity cache and confirms
+  its UI layout independently from live objects. An unavailable location leaves
+  both states unknown and prevents installation of menu hooks.
   The audio observer validates its two settings-manager candidates independently
   of the UI. Layout discovery retries during owner-thread polling.
   A shared `MemoryReader` callback allows simulated-memory tests to exercise
@@ -119,8 +125,10 @@ in the same task, including any constraints passed to delegated agents.
   platform; app passes the configured bindings and logs their key/modifier values.
   Registrations and atom IDs are released on focus loss and during application
   cleanup on that same thread, including exceptional exits.
-- `app`: composition, polling and exception-safe shutdown. `main.cpp` starts the worker
-  and unloads only when the application explicitly permits it.
+- `app`: composition, polling and exception-safe shutdown. The checker classifies
+  `include/app/` and `src/app/` as application internals. `app/diagnostics` reports
+  the environment, settings and loaded graphics modules. `main.cpp` starts the
+  worker and unloads only when the application explicitly permits it.
 
 ## Renderer internals
 
@@ -272,7 +280,7 @@ no global string-based bus is required.
 and publishes typed visibility changes on the owner thread. Unknown observations
 suppress the icon, including in force_show mode. Treasure state is retained while
 the minimap is hidden. Application composition polls all observers before
-publishing one HUD snapshot, then stops all observers and resets subscriptions
+publishing any HUD changes, then stops all observers and resets subscriptions
 before graphics shutdown. The minimap observer may restart after stop; treasure
 hook retirement rules do not apply to it. See [minimap observation](minimap-observation.md)
 for the native canvas/ancestor checks, remaining layout limitations and validation evidence.
@@ -357,12 +365,18 @@ and menu closed, update() starts a steady_clock deadline; show_delay_ms defaults
 The startup `show_icon` preference gates HUD visibility independently of mod
 enablement and overrides force_show. Application composition skips icon preparation,
 graphics hook startup and HUD publication when this preference is false. Observation,
-notification sound, optional hat radius and hotkey handling keep their usual lifecycle;
-F9 changes mod enablement without changing the icon preference. Graphics cleanup remains
-safe to call after a skipped start. No game observer or renderer reads this setting.
-The application polls all sources and advances the policy before publishing one HUD
-snapshot. Immediate means the first owner-thread publication after a captured signal;
-the game's +25B transition itself is delayed relative to input.
+notification sound, optional hat radius and hotkey handling keep their usual lifecycle.
+`AppSession` owns the F9 toggle and uses it for both `hud_state(enabled)` and
+sound eligibility. Toggling leaves the icon preference, return timer and radius
+override unchanged. Graphics cleanup remains safe after a skipped start.
+
+With the icon enabled, the application publishes an initial `HudState` before
+starting graphics hooks. Each loop polls the optional radius modifier, treasure,
+minimap, menu and optional audio observer in that order. It advances the indicator
+timer and processes the toggle before comparing visibility, position and scale
+with the last published snapshot. Only a change requires another publication.
+An unload request then exits the loop before sound playback. The game's +25B
+transition itself is delayed relative to input.
 
 Menu implementation evidence and remaining game checks: [menu observation](menu-observation.md).
 

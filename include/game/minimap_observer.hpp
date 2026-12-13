@@ -3,6 +3,7 @@
 #include "core/log.hpp"
 #include "core/signal.hpp"
 #include "game/observer_state.hpp"
+#include "game/ui_root.hpp"
 #include <functional>
 #include <memory>
 
@@ -16,7 +17,7 @@ public:
   MinimapObserver(const MinimapObserver&) = delete;
   MinimapObserver& operator=(const MinimapObserver&) = delete;
 
-  bool start();
+  bool start(const UiRootLocation& location);
 
   void poll();
 

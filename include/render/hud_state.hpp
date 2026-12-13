@@ -6,5 +6,7 @@ struct HudState {
   int x = 350;
   int y = -310;
   float scale = 1.0f;
+
+  bool operator==(const HudState&) const = default;
 };
 } // namespace phi

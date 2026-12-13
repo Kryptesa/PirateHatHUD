@@ -2,7 +2,6 @@
 
 namespace phi {
 TreasureIndicator::TreasureIndicator(
-  bool enabled,
   bool force_show,
   int x,
   int y,
@@ -10,8 +9,7 @@ TreasureIndicator::TreasureIndicator(
   int show_delay_ms,
   bool show_icon
 )
-  : enabled_(enabled),
-    show_icon_(show_icon),
+  : show_icon_(show_icon),
     force_show_(force_show),
     show_delay_(show_delay_ms < 0 ? 1000 : show_delay_ms),
     hud_{false, x, y, scale} {}
@@ -52,13 +50,9 @@ void TreasureIndicator::update(Clock::time_point now) {
   interface_ready_ = now - *allowed_since_ >= show_delay_;
 }
 
-void TreasureIndicator::toggle() {
-  enabled_ = !enabled_;
-}
-
-HudState TreasureIndicator::hud_state() const {
+HudState TreasureIndicator::hud_state(bool enabled) const {
   auto hud = hud_;
-  hud.visible = enabled_ &&
+  hud.visible = enabled &&
     show_icon_ &&
     (force_show_ || treasure_state_ == TreasureState::active) &&
     minimap_state_ == MinimapState::visible &&
