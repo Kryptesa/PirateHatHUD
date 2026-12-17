@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.2.12 - 2026-12-17
+
+- Restored the treasure icon and notification sound on Crimson Desert
+  (Steam EXE 1.0.0.4090).
+- Restored the optional Pirate King Hat detection radius override on the same build.
+
 ## 1.2.11 - 2026-12-10
 
 - Updated Pirate King Hat treasure alerts and the optional detection radius
