@@ -19,5 +19,10 @@ constexpr bool is_exe_1_0_0_3999(uint32_t timestamp, uint32_t image_size) {
   return timestamp == 0x6B196C20 && image_size == 0x13BA7000;
 }
 
+constexpr bool is_exe_1_0_0_4090(uint32_t timestamp, uint32_t image_size) {
+  return timestamp == 0x6B2386B5 && image_size == 0x13C1F000;
+}
+
 inline constexpr uint8_t kExe3999HatFinderCommand = 0xBF;
+inline constexpr uint8_t kExe4090HatFinderCommand = 0xBF;
 } // namespace phi::detail

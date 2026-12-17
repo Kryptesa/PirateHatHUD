@@ -7,6 +7,9 @@ namespace phi::detail {
 
 TreasureDescriptorLayout
 treasure_descriptor_layout(std::uint32_t timestamp, std::uint32_t image_size) {
+  if (is_exe_1_0_0_4090(timestamp, image_size)) {
+    return {0x200, kExe4090HatFinderCommand};
+  }
   if (is_exe_1_0_0_3999(timestamp, image_size)) {
     return {0x200, kExe3999HatFinderCommand};
   }

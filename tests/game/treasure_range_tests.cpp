@@ -585,6 +585,33 @@ int main() {
   std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
   CHECK(!phi::find_treasure_range_location(module).available());
 
+  // Exercise the new image fingerprint and the existing shared-loader traversal together.
+  nt.FileHeader.TimeDateStamp = 0x6B2386B5;
+  nt.OptionalHeader.SizeOfImage = 0x13C1F000;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  auto build_4090 = patch207_chart;
+  build_4090.location = phi::find_treasure_range_location(module);
+  CHECK(build_4090.location.available() && !build_4090.location.pool_slot);
+  build_4090.put(image_base + 0x70AA948, uintptr_t{0x300000});
+  build_4090.put(image_base + 0x70AB198, uintptr_t{0x200000});
+  build_4090.put(0x200000, image_base + 0x5DBB708);
+  build_4090.put(resource_loader, image_base + 0x5D10408);
+  build_4090.put(0x330000, image_base + 0x5F0C2C8);
+  build_4090.put(0x500000, image_base + 0x5F4E150);
+  build_4090.put(0x500080, image_base + 0x5F8F120);
+  const auto finder = find_range_target(build_4090.location, build_4090.reader());
+  CHECK(finder && finder->object == 0x500000 && finder->radius == 15);
+  build_4090.put(0x500000, image_base + 0x5F48930);
+  CHECK(!find_range_target(build_4090.location, build_4090.reader()));
+
+  ++nt.OptionalHeader.SizeOfImage;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  CHECK(!phi::find_treasure_range_location(module).available());
+  --nt.OptionalHeader.SizeOfImage;
+  ++nt.FileHeader.TimeDateStamp;
+  std::memcpy(image.data() + dos.e_lfanew, &nt, sizeof(nt));
+  CHECK(!phi::find_treasure_range_location(module).available());
+
   // Real guarded writes refuse wrong expected values and read-only memory.
   auto* page =
     static_cast<float*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
