@@ -18,6 +18,17 @@
 - Share UI discovery between the menu and minimap, skip unchanged HUD updates
   and avoid repeated stop requests while sound is suppressed.
 
+## 1.2.12 - 2026-12-17
+
+- Restored the treasure icon and notification sound on Crimson Desert
+  (Steam EXE 1.0.0.4090).
+- Restored the optional Pirate King Hat detection radius override on the same build.
+
+## 1.2.11 - 2026-12-10
+
+- Updated Pirate King Hat treasure alerts and the optional detection radius
+  override for Crimson Desert 2.07.00 (Steam EXE 1.0.0.3999).
+
 ## 1.2.10 - 2026-12-08
 
 - Fixed a case where the Pirate King Hat kept its default detection radius despite

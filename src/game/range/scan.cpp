@@ -103,6 +103,42 @@ detail::RangeLocation chart_location(HMODULE game) {
       },
     };
   }
+  if (detail::is_exe_1_0_0_3999(timestamp, image_size)) {
+    return {
+      0,
+      base,
+      image_size,
+      base + 0x5F48930,
+      {
+        .game_data_slot = base + 0x70A6888,
+        .gimmick_info_slot = base + 0x70A70D8,
+        .allow_resource_loader_owner = true,
+        .manager_index_offset = 0x58,
+        .finder_command = detail::kExe3999HatFinderCommand,
+        .manager_vtable = base + 0x5DB7B08,
+        .resource_loader_vtable = base + 0x5D0C848,
+        .chart_vtable = base + 0x5F08418,
+      },
+    };
+  }
+  if (detail::is_exe_1_0_0_4090(timestamp, image_size)) {
+    return {
+      0,
+      base,
+      image_size,
+      base + 0x5F4E150,
+      {
+        .game_data_slot = base + 0x70AA948,
+        .gimmick_info_slot = base + 0x70AB198,
+        .allow_resource_loader_owner = true,
+        .manager_index_offset = 0x58,
+        .finder_command = detail::kExe4090HatFinderCommand,
+        .manager_vtable = base + 0x5DBB708,
+        .resource_loader_vtable = base + 0x5D10408,
+        .chart_vtable = base + 0x5F0C2C8,
+      },
+    };
+  }
   return {};
 }
 } // namespace

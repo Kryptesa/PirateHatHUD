@@ -195,26 +195,33 @@ bool has_type(
   const RangeLocation& location,
   const MemoryReader& read,
   uintptr_t object,
-  std::string_view expected
+  std::string_view expected,
+  uintptr_t expected_vtable = 0
 ) {
   uintptr_t vtable = 0;
-  return read_pointer(read, object, 0, vtable) && type_matches(location, read, vtable, expected);
+  if (!read_pointer(read, object, 0, vtable)) {
+    return false;
+  }
+  return expected_vtable
+    ? vtable == expected_vtable && in_image(location, vtable, sizeof(uintptr_t))
+    : type_matches(location, read, vtable, expected);
 }
 
 std::optional<uint16_t> hat_chart_index(const RangeLocation& location, const MemoryReader& read) {
   uintptr_t manager = 0, buckets = 0, nodes = 0, bucket = 0;
   uint32_t bucket_count = 0, node_count = 0, bucket_size = 0;
+  const auto index_offset = location.chart.manager_index_offset;
   if (
     !read_pointer(read, location.chart.gimmick_info_slot, 0, manager) ||
-    !has_type(location, read, manager, kGimmickInfoManagerType) ||
-    !read_field(read, manager, 0x48, bucket_count) ||
+    !has_type(location, read, manager, kGimmickInfoManagerType, location.chart.manager_vtable) ||
+    !read_field(read, manager, index_offset, bucket_count) ||
     !bucket_count ||
     bucket_count > 65536 ||
-    !read_field(read, manager, 0x4C, node_count) ||
+    !read_field(read, manager, index_offset + 4, node_count) ||
     !node_count ||
     node_count > 65536 ||
-    !read_pointer(read, manager, 0x58, buckets) ||
-    !read_pointer(read, manager, 0x60, nodes) ||
+    !read_pointer(read, manager, index_offset + 0x10, buckets) ||
+    !read_pointer(read, manager, index_offset + 0x18, nodes) ||
     !add_address(buckets, (kHatGimmickKey % bucket_count) * 0x100, bucket) ||
     !read_field(read, bucket, 0, bucket_size) ||
     bucket_size > 31
@@ -277,18 +284,25 @@ bool has_chart_cache_owner(
 ) {
   constexpr size_t kCacheOffset = 0x180;
   if (
-    cache > kCacheOffset && has_type(location, read, cache - kCacheOffset, kAnimationMetadataType)
+    !location.chart.resource_loader_vtable &&
+    cache > kCacheOffset &&
+    has_type(location, read, cache - kCacheOffset, kAnimationMetadataType)
   ) {
     return true;
   }
-  // On 1.0.0.3850 the cache can also be identified by the ResourceLoader
-  // shared with the GameData that references it.
+  // Some builds identify the cache by the ResourceLoader shared with GameData.
   uintptr_t cache_loader = 0, game_loader = 0;
   return location.chart.allow_resource_loader_owner &&
     read_pointer(read, cache, 0, cache_loader) &&
     read_pointer(read, game_data, 0x30, game_loader) &&
     cache_loader == game_loader &&
-    has_type(location, read, cache_loader, kResourceLoaderType);
+    has_type(
+      location,
+      read,
+      cache_loader,
+      kResourceLoaderType,
+      location.chart.resource_loader_vtable
+    );
 }
 
 uintptr_t find_hat_chart(const RangeLocation& location, const MemoryReader& read) {
@@ -308,7 +322,7 @@ uintptr_t find_hat_chart(const RangeLocation& location, const MemoryReader& read
     capacity < count ||
     capacity > 65536 ||
     !read_pointer(read, charts, *hat_index * sizeof(uintptr_t), chart) ||
-    !has_type(location, read, chart, kGimmickChartType) ||
+    !has_type(location, read, chart, kGimmickChartType, location.chart.chart_vtable) ||
     !read_field(read, chart, 0x60, index) ||
     index != *hat_index
   ) {
@@ -362,7 +376,8 @@ std::optional<RangeTarget> find_in_chart(const RangeLocation& location, const Me
       return {};
     }
     if (
-      vtable == location.data_vtable && !read_finder(read, chart, object, 0xC1, {23, 24}, found)
+      vtable == location.data_vtable &&
+      !read_finder(read, chart, object, location.chart.finder_command, {23, 24}, found)
     ) {
       return {};
     }
@@ -378,7 +393,9 @@ std::optional<RangeTarget> find_in_chart(const RangeLocation& location, const Me
 }
 
 std::optional<RangeTarget> find_once(const RangeLocation& location, const MemoryReader& read) {
-  if (!type_matches(location, read, location.data_vtable, kDataType)) {
+  // The fingerprinted chart layout validates the exact finder vtable in the event array.
+  const bool fingerprinted_chart = location.chart.game_data_slot && location.chart.chart_vtable;
+  if (!fingerprinted_chart && !type_matches(location, read, location.data_vtable, kDataType)) {
     return {};
   }
   return location.chart.game_data_slot

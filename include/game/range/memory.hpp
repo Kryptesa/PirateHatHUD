@@ -9,6 +9,12 @@ struct RangeChartLocation {
   uintptr_t game_data_slot = 0;
   uintptr_t gimmick_info_slot = 0;
   bool allow_resource_loader_owner = false;
+  size_t manager_index_offset = 0x48;
+  uint8_t finder_command = 0xC1;
+  // Builds without RTTI for these objects use exact image-relative type identities.
+  uintptr_t manager_vtable = 0;
+  uintptr_t resource_loader_vtable = 0;
+  uintptr_t chart_vtable = 0;
 };
 
 struct RangeLocation {
