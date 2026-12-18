@@ -128,6 +128,28 @@ int main() {
   CHECK(io.MousePos.x == 240 && io.MousePos.y == 160);
   ImGui::EndFrame();
 
+  // The RmlUi path must retain both click coordinates and the newer motion
+  // without waiting for ImGui to consume down/up on subsequent frames.
+  input::PointerEvents events;
+  CHECK(send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(120, 80)) == 0);
+  CHECK(send(WM_LBUTTONUP, 0, MAKELPARAM(122, 81)) == 0);
+  CHECK(send(WM_MOUSEMOVE, 0, MAKELPARAM(170, 98)) == 0);
+  CHECK(send(WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA)) == 0);
+  CHECK(send(WM_MOUSEMOVE, 0, MAKELPARAM(200, 100)) == 0);
+  input::feed(g_host, &events);
+  ImGui::NewFrame();
+  using Edge = input::PointerEvent::Kind;
+  CHECK(events.size() == 3);
+  CHECK(events[0].kind == Edge::press && events[0].x == 240 && events[0].y == 160);
+  CHECK(events[1].kind == Edge::release && events[1].x == 244 && events[1].y == 162);
+  CHECK(events[2].kind == Edge::wheel && events[2].x == 340 && events[2].wheel == 1);
+  CHECK(io.MousePos.x == 400 && io.MousePos.y == 200 && !io.MouseDown[0]);
+  ImGui::EndFrame();
+  input::feed(g_host, &events);
+  ImGui::NewFrame();
+  CHECK(events.empty() && !ImGui::IsMouseReleased(0));
+  ImGui::EndFrame();
+
   CHECK(send(WM_LBUTTONDOWN) == 0);
   CHECK(send(WM_LBUTTONUP) == 0);
   frame();

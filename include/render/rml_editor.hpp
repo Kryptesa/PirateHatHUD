@@ -2,6 +2,7 @@
 
 #include "core/log.hpp"
 #include "render/editor.hpp"
+#include "render/editor_input.hpp"
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -22,6 +23,7 @@ public:
   RmlEditor();
   ~RmlEditor();
   void prepare(LogCallback logger) noexcept;
+  editor_input::PointerEvents* pointer_events() noexcept;
   bool
   draw(EditorPanel& panel, unsigned generation, const EditorTarget& target, EditorAction& action);
   void record(ID3D12GraphicsCommandList* list, const EditorTarget& target);

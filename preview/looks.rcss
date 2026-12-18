@@ -301,6 +301,10 @@
 .glass input[type=range] slidertrack { background-color: #fff1c63d; }
 .glass input[type=range] sliderbar { box-shadow: #ffc46559 0 0 5dp; }
 .glass #toggle:not(.selected) { --fill: #11161a80; --hover-fill: var(--fill); }
+.gilded #apply:active { transition: none; background-color: #cb9550; }
+.gilded #close:active, .gilded #cancel:active {
+  transition: none; background-color: #efc78644; color: #fff2dc;
+}
 
 /* Preserve the full-width tracks, text size, thumb travel and fixed actions. */
 .compact #panel { height: 672dp; --gap: 5dp; }

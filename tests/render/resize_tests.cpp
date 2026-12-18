@@ -26,8 +26,16 @@ void stop() noexcept {
 bool focused() noexcept {
   return captured != nullptr;
 }
-void feed(HWND window) {
+static PointerEvents pending;
+void button(float x, float y, bool down) {
+  pending.push_back({down ? PointerEvent::Kind::press : PointerEvent::Kind::release, x, y});
+}
+void feed(HWND window, PointerEvents* pointer) {
   ImGui::GetIO().MouseDrawCursor = captured == window;
+  if (pointer) {
+    pointer->clear();
+    pointer->swap(pending);
+  }
 }
 } // namespace phi::render::editor_input
 
@@ -377,13 +385,13 @@ int main() {
     return false;
   };
   CHECK(draw_at(370, 374));
-  io.AddMouseButtonEvent(0, true);
+  editor_input::button(370, 374, true);
   CHECK(draw_at(370, 374));
   for (int step = 1; step <= 8; ++step) {
     CHECK(draw_at(370.f + step, 374.f - step));
   }
   CHECK(editor.values().preview.x == 350);
-  io.AddMouseButtonEvent(0, false);
+  editor_input::button(378, 366, false);
   CHECK(draw_at(378, 366));
   CHECK(editor.poll() == EditorAction::none);
   CHECK(editor.values().preview.x == 358 && editor.values().preview.y == -318);
@@ -391,7 +399,7 @@ int main() {
   const auto click = [&](float x, float y) {
     io.AddMousePosEvent(x, y);
     for (bool down : {true, false}) {
-      io.AddMouseButtonEvent(0, down);
+      editor_input::button(x, y, down);
       if (!renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)) {
         return false;
       }
@@ -402,7 +410,16 @@ int main() {
   CHECK(editor.poll() == EditorAction::none && editor.values().preview.x == 359);
   CHECK(check_panel_pixels(device.Get(), queue.Get(), swap.Get()) == 0);
   CHECK(click(1173, 607));
+  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
+  CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
+  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
   CHECK(editor.poll() == EditorAction::apply && editor.values().preview.x == 359);
+  CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
+  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
+  editor.feedback(EditorMessage::save_failed);
+  CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
+  CHECK(ImGui::GetDrawData()->TotalVtxCount > 0);
+  CHECK(editor.poll() == EditorAction::none && editor.values().preview.x == 359);
   editor.close();
   CHECK(editor.show(initial));
   CHECK(click(1200, 403));
@@ -438,6 +455,15 @@ int main() {
   CHECK(editor.poll() == EditorAction::none && editor.values().preview.x == 351);
   CHECK(click(2275, 880));
   CHECK(editor.poll() == EditorAction::test_sound);
+  // Fast click followed by motion, all between two frames.
+  editor_input::button(2480, 209, true);
+  editor_input::button(2480, 209, false);
+  io.AddMousePosEvent(1500, 800);
+  CHECK(draw());
+  const auto fast = editor.poll();
+  CHECK(fast == EditorAction::cancel);
+  CHECK(io.MousePos.x == 1500 && io.MousePos.y == 800);
+  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
   CHECK(!logged("using ImGui editor"));
   // A failed resize must stay disabled even after a later successful Present.
   CHECK(renderer.before_resize(swap.Get()));

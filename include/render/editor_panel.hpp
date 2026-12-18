@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/editor.hpp"
+#include "render/editor_input.hpp"
 #include <imgui.h>
 #include <optional>
 
@@ -10,7 +11,7 @@ public:
   EditorValues values;
   EditorAction draw();
   void feedback(EditorMessage message);
-  void preview_at(ImVec2 origin, ImVec2 size);
+  void preview_at(ImVec2 origin, ImVec2 size, const editor_input::PointerEvents& events);
   void reset_values();
   const char* level_label() const;
   const char* take_message_text();
@@ -27,7 +28,7 @@ private:
   std::optional<float> scroll_from_;
   std::optional<EditorMessage> message_;
 
-  bool drag_icon(ImVec2 panel_size);
+  bool drag_icon(ImVec2 panel_size, ImVec2 mouse, bool pressed, bool down);
   float animate_diagnostics(float collapsed, float expanded, float viewport, bool resized);
 };
 } // namespace phi::render

@@ -476,10 +476,9 @@ void footer(
 }
 } // namespace
 
-bool EditorPanel::drag_icon(ImVec2 panel_size) {
+bool EditorPanel::drag_icon(ImVec2 panel_size, ImVec2 mouse, bool pressed, bool down) {
   auto& hud = values.preview;
-  const auto mouse = ImGui::GetIO().MousePos;
-  if (!hud.visible || !ImGui::IsMousePosValid()) {
+  if (!hud.visible || !ImGui::IsMousePosValid(&mouse)) {
     dragging_icon_ = false;
     return false;
   }
@@ -494,7 +493,7 @@ bool EditorPanel::drag_icon(ImVec2 panel_size) {
     mouse.y >= icon.top - kIconPadding &&
     mouse.y <= icon.bottom + kIconPadding;
 
-  if (over_icon && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+  if (over_icon && pressed) {
     dragging_icon_ = true;
     icon_offset_ = {mouse.x - hud.x, mouse.y - hud.y};
   }
@@ -505,7 +504,7 @@ bool EditorPanel::drag_icon(ImVec2 panel_size) {
     return over_icon;
   }
   // A release can carry the last movement since the previous frame.
-  dragging_icon_ = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  dragging_icon_ = down;
   const auto side = std::ceil(icon.right - icon.left);
   const float max_x = std::max(0.f, display_.x - side);
   const float max_y = std::max(1.f, display_.y - side);
@@ -569,7 +568,8 @@ EditorAction EditorPanel::draw() {
   if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     message_.reset();
   }
-  const bool icon_hovered = drag_icon(size);
+  const bool icon_hovered =
+    drag_icon(size, ImGui::GetIO().MousePos, ImGui::IsMouseClicked(0), ImGui::IsMouseDown(0));
 
   ImGui::PushFont(nullptr, std::round(kText * scale));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
@@ -634,10 +634,21 @@ EditorAction EditorPanel::draw() {
   return action;
 }
 
-void EditorPanel::preview_at(ImVec2 origin, ImVec2 size) {
+void EditorPanel::preview_at(
+  ImVec2 origin,
+  ImVec2 size,
+  const editor_input::PointerEvents& events
+) {
   display_ = ImGui::GetIO().DisplaySize;
   position_ = origin;
-  const bool hovered = drag_icon(size);
+  for (const auto& event : events) {
+    using Edge = editor_input::PointerEvent::Kind;
+    if (event.kind != Edge::wheel) {
+      const bool pressed = event.kind == Edge::press;
+      drag_icon(size, {event.x, event.y}, pressed, pressed);
+    }
+  }
+  const bool hovered = drag_icon(size, ImGui::GetIO().MousePos, false, dragging_icon_);
   if (values.preview.visible) {
     draw_icon_frame(icon_rect(values.preview, display_.y), hovered, dragging_icon_);
   }

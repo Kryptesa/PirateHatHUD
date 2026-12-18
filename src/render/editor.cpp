@@ -17,6 +17,7 @@ struct Channel {
   ULONGLONG presented{};
   unsigned generation{};
   bool open{};
+  bool closing{};
   EditorValues draft;
   EditorAction action{};
   std::optional<EditorMessage> message;
@@ -68,6 +69,7 @@ bool Editor::show(const EditorValues& initial) {
       state.draft = snapshot_ = initial;
       state.action = EditorAction::none;
       state.message.reset();
+      state.closing = false;
       state.open = active_ = true;
       return true;
     }
@@ -117,6 +119,7 @@ void Editor::feedback(EditorMessage message) {
   const std::lock_guard lock(state.mutex);
   if (active_ && state.open) {
     state.message = message;
+    state.closing = false;
   }
 }
 
@@ -152,7 +155,7 @@ bool draw_editor(
   std::optional<EditorMessage> message;
   {
     const std::lock_guard lock(state.mutex);
-    if (!state.open || state.window != window) {
+    if (!state.open || state.window != window || state.closing) {
       return false;
     }
     if (generation != state.generation) {
@@ -171,14 +174,24 @@ bool draw_editor(
   if (!use_rml) {
     action = panel.draw();
   }
+  // Hide on the release frame. The application still owns saving, input cleanup
+  // and error feedback, which can restore the same draft after a failed Apply.
+  const bool closing = use_rml && (action == EditorAction::cancel || action == EditorAction::apply);
+  {
+    const std::lock_guard lock(state.mutex);
+    if (state.open && state.generation == generation && state.action == EditorAction::none) {
+      // Preserve the exact draft that produced an action until the owner consumes it.
+      state.draft = panel.values;
+      state.action = action;
+      state.closing = closing;
+    }
+  }
+  if (closing) {
+    use_rml = false;
+    return false;
+  }
   const auto& preview = panel.values.preview;
   hud = {preview.visible || hud.visible, preview.x, preview.y, preview.scale};
-  const std::lock_guard lock(state.mutex);
-  if (state.open && state.generation == generation && state.action == EditorAction::none) {
-    // Preserve the exact draft that produced an action until the owner consumes it.
-    state.draft = panel.values;
-    state.action = action;
-  }
   return true;
 }
 } // namespace phi::render

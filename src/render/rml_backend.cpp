@@ -85,13 +85,14 @@ float4 PS(Pixel i):SV_TARGET {
   if(backdrop) {
     float2 uv=(i.position.xy-panelOrigin)/panelSize;
     float3 sum=0;
-    [unroll] for(int y=-2;y<=2;y++) {
-      [unroll] for(int x=-2;x<=2;x++) {
-        float2 delta=float2(x,y)*float2(0.008,0.004);
-        sum+=scene.SampleLevel(linearClamp,uv+delta,0).rgb*(3-abs(x))*(3-abs(y));
+    // Three linear samples per axis, with the original blur's second moment.
+    [unroll] for(int y=-1;y<=1;y++) {
+      [unroll] for(int x=-1;x<=1;x++) {
+        float2 delta=float2(x,y)*float2(0.01306,0.00653);
+        sum+=scene.SampleLevel(linearClamp,uv+delta,0).rgb*(2-abs(x))*(2-abs(y));
       }
     }
-    return float4(sum/81.0,1);
+    return float4(sum/16.0,1);
   }
   float4 c=i.color;
   if(atlas) {

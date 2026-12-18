@@ -208,7 +208,9 @@ library API:
 - `hud_draw`: emits the ImGui draw command using HUD placement and a texture handle.
 - `editor` and `editor_frame` exchange value snapshots and actions between the
   application and renderer. A session generation rejects stale edits. A pending
-  action retains its draft until the application consumes it. Window calls,
+  action retains its draft until the application consumes it. RmlUi hides the
+  panel and preview on the release frame for Apply and Cancel. A failed save
+  or logging change restores the same draft with feedback. Window calls,
   UI drawing and application work run outside the exchange lock. A renderer
   fault, shutdown or two seconds without a successful submission ends editing.
 - `rml_editor` owns the embedded Gilded + Glass document. The owner thread
@@ -224,7 +226,10 @@ library API:
 - `editor_input` attaches a temporary subclass to the existing game window.
   A thread-local window hook installs it on the owning UI thread through a
   bounded message exchange. The subclass queues input edges and tracks cursor
-  motion for the renderer. Focus loss, resize and queue overflow cancel capture.
+  motion for the renderer. RmlUi receives all pointer edges at their original
+  coordinates in the same frame. ImGui draws the latest cursor position and
+  only queues mouse clicks for its fallback panel. Focus loss, resize and
+  queue overflow cancel capture.
   A delayed subclass becomes inert on stop and removes itself on the next
   message. The application closes the editor before shutting down the hooks.
 

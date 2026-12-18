@@ -290,6 +290,9 @@ LRESULT CALLBACK subclass(
       break;
     }
     if (!session->raw_buttons) {
+      if (!session->relative) {
+        session->move(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam));
+      }
       session->button(message != WM_LBUTTONUP);
     }
     return 0;
@@ -466,7 +469,10 @@ bool focused() noexcept {
     GetForegroundWindow() == session->window;
 }
 
-void feed(HWND window) {
+void feed(HWND window, PointerEvents* pointer) {
+  if (pointer) {
+    pointer->clear();
+  }
   static UINT_PTR previous = 0;
   const auto session = current().load();
   const bool enabled = session && session->window == window && session->attached && session->active;
@@ -484,24 +490,40 @@ void feed(HWND window) {
   }
 
   const auto position = [&](POINT point) {
-    io.AddMousePosEvent(
+    return ImVec2{
       point.x * io.DisplaySize.x / session->client.right,
       point.y * io.DisplaySize.y / session->client.bottom
-    );
+    };
   };
   auto index = session->tail.load(std::memory_order_relaxed);
   const auto end = session->head.load(std::memory_order_acquire);
+  const auto latest = position(session->cursor.load());
+  if (pointer) {
+    // Queue the visible cursor before any keys that ImGui may defer.
+    io.AddMousePosEvent(latest.x, latest.y);
+  }
   while (index != end) {
     const auto& event = session->events[index++ % session->events.size()];
     switch (event.kind) {
     case Kind::button:
-      position(event.position);
-      io.AddMouseButtonEvent(0, event.down);
+    case Kind::wheel: {
+      const auto pos = position(event.position);
+      const bool wheel = event.kind == Kind::wheel;
+      const float delta = wheel ? static_cast<float>(event.value) / WHEEL_DELTA : 0.f;
+      if (pointer) {
+        using Edge = PointerEvent::Kind;
+        const auto button = event.down ? Edge::press : Edge::release;
+        pointer->push_back({wheel ? Edge::wheel : button, pos.x, pos.y, delta});
+      } else {
+        io.AddMousePosEvent(pos.x, pos.y);
+        if (wheel) {
+          io.AddMouseWheelEvent(0, delta);
+        } else {
+          io.AddMouseButtonEvent(0, event.down);
+        }
+      }
       break;
-    case Kind::wheel:
-      position(event.position);
-      io.AddMouseWheelEvent(0, static_cast<float>(event.value) / WHEEL_DELTA);
-      break;
+    }
     case Kind::key:
       io.AddKeyEvent(static_cast<ImGuiKey>(event.value), event.down);
       break;
@@ -511,6 +533,8 @@ void feed(HWND window) {
     }
   }
   session->tail.store(index, std::memory_order_release);
-  position(session->cursor.load());
+  if (!pointer) {
+    io.AddMousePosEvent(latest.x, latest.y);
+  }
 }
 } // namespace phi::render::editor_input

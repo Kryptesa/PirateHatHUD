@@ -374,7 +374,7 @@ bool Dx12Renderer::render(
       static_cast<float>(buffer_desc.Height)
     };
   }
-  editor_input::feed(window);
+  editor_input::feed(window, rml_editor_.pointer_events());
   ImGui::NewFrame();
   const auto* original_atlas = io.Fonts->TexData;
 
@@ -384,6 +384,9 @@ bool Dx12Renderer::render(
     target{device.Get(), frame.buffer.Get(), static_cast<unsigned>(slot), color_space};
   bool use_rml = false;
   const bool editing = draw_editor(window, hud, rml_editor_, target, use_rml);
+  if (!editing) {
+    io.MouseDrawCursor = false;
+  }
   if (!hdr) {
     draw_hud(hud, icon_gpu);
   }
