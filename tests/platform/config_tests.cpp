@@ -107,6 +107,54 @@ int test_editor_save(const std::filesystem::path& folder) {
   CHECK(read().contains("; saved position"));
   CHECK(read_config(path).x == 12);
 
+  // The first section must behave identically before Apply, on reload and on restart.
+  const std::string bom = "\xef\xbb\xbf";
+  const auto initial = bom + "[InDiCaTor]\r\nenabled=0\r\nx=501\r\ny=-123\r\n";
+  const auto tail =
+    "; \xd0\xa8\xd0\xbb\xd1\x8f\xd0\xbf\xd0\xb0\r\n[sound]\r\nvolume_percent=55\r\n";
+  save(initial + tail);
+  const auto startup = read_config(path);
+  CHECK(!startup.enabled && startup.x == 501 && startup.y == -123);
+  CHECK(startup.sound_volume_percent == 55);
+  LiveConfig live(path, startup);
+  CHECK(live.poll().x == 501);
+  const EditorConfig baseline{live_settings(startup), startup.logging.level};
+  draft = baseline;
+  draft.settings.x = 412;
+  CHECK(save_editor_config(path, baseline, draft));
+  live.request_reload();
+  CHECK(live.poll() == draft.settings);
+  CHECK(live_settings(read_config(path)) == draft.settings);
+  CHECK(read() == bom + "[InDiCaTor]\r\nenabled=0\r\nx=412\r\ny=-123\r\n" + tail);
+  draft.settings.x = 400;
+  CHECK(!save_editor_config(path, baseline, draft));
+  CHECK(read_config(path).x == 412);
+
+  for (const auto* suffix : {" ; horizontal", " # horizontal"}) {
+    const auto already_saved = std::string("[indicator]\nx=412") + suffix + "\n";
+    save(already_saved);
+    draft = defaults;
+    draft.settings.x = 412;
+    CHECK(save_editor_config(path, defaults, draft));
+    CHECK(read() == already_saved);
+    LiveConfig incoming(path, Config{});
+    CHECK(incoming.poll().x == 412);
+    CHECK(read_config(path).x == 412);
+    draft.settings.x = 413;
+    CHECK(!save_editor_config(path, defaults, draft));
+    CHECK(read() == already_saved);
+  }
+  save(bom + "[hotkeys]\ntoggle=\nunload=\"Ctrl+F7\"\n");
+  CHECK(read_config(path).toggle_hotkey.key == 0);
+  CHECK((read_config(path).unload_hotkey == HotkeyBinding{VK_F7, kHotkeyCtrl}));
+  save(bom + "[logging]\nlevel=warn ; diagnostic\nmax_files=7\n");
+  CHECK(read_config(path).logging.level == LogLevel::warn);
+  CHECK(read_config(path).logging.max_files == 7);
+  save(bom + "[treasure]\nenabled=1\nradius=\"35.25\" # game units\n");
+  CHECK(read_config(path).treasure_range.radius == 35.25f);
+
+  draft = defaults;
+  draft.settings.x = 12;
   for (const std::string invalid : {
          "[indicator]\nx=350\nx=351\n",
          "[indicator]\nx=350\n[indicator]\nx=350\n",

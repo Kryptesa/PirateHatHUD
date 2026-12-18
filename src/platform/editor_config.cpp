@@ -1,5 +1,6 @@
 #include "platform/editor_config.hpp"
 #include <windows.h>
+#include <array>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -159,8 +160,7 @@ bool patch(std::wstring& text, const Edit& edit, const std::wstring& newline) {
   return true;
 }
 
-bool merge(std::wstring& text, const EditorConfig& baseline, const EditorConfig& draft) {
-  const auto& from = baseline.settings;
+bool valid(const EditorConfig& baseline, const EditorConfig& draft) {
   const auto& to = draft.settings;
   if (
     !std::isfinite(to.scale) ||
@@ -182,9 +182,15 @@ bool merge(std::wstring& text, const EditorConfig& baseline, const EditorConfig&
   ) {
     return false;
   }
+  return true;
+}
+
+std::array<Edit, 8> fields(const EditorConfig& baseline, const EditorConfig& draft) {
+  const auto& from = baseline.settings;
+  const auto& to = draft.settings;
   const Config defaults;
   const auto percent = [](float scale) { return static_cast<int>(std::lround(scale * 100)); };
-  const Edit edits[] = {
+  return {{
     {L"indicator", L"x", from.x, to.x, defaults.x},
     {L"indicator", L"y", from.y, to.y, defaults.y},
     {L"indicator",
@@ -209,10 +215,28 @@ bool merge(std::wstring& text, const EditorConfig& baseline, const EditorConfig&
       to.treasure_radius,
       defaults.treasure_range.radius},
     {L"logging", L"level", baseline.level, draft.level, defaults.logging.level},
-  };
+  }};
+}
+
+bool merge(std::wstring& text, const EditorConfig& baseline, const EditorConfig& draft) {
+  if (!valid(baseline, draft)) {
+    return false;
+  }
   const std::wstring newline = text.contains(L'\n') && !text.contains(L"\r\n") ? L"\n" : L"\r\n";
-  for (const auto& edit : edits) {
+  for (const auto& edit : fields(baseline, draft)) {
     if (!patch(text, edit, newline)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool verify(const std::wstring& path, const EditorConfig& baseline, const EditorConfig& draft) {
+  const auto loaded = read_config(path);
+  const auto expected = fields(baseline, draft);
+  const auto actual = fields(baseline, {live_settings(loaded), loaded.logging.level});
+  for (size_t i = 0; i < expected.size(); ++i) {
+    if (expected[i].baseline != expected[i].draft && expected[i].draft != actual[i].draft) {
       return false;
     }
   }
@@ -251,7 +275,13 @@ bool same_file(HANDLE first, HANDLE second) {
     a.nFileIndexLow == b.nFileIndexLow;
 }
 
-bool replace(const std::wstring& path, HANDLE original, const std::string& bytes) {
+bool replace(
+  const std::wstring& path,
+  HANDLE original,
+  const std::string& bytes,
+  const EditorConfig& baseline,
+  const EditorConfig& draft
+) {
   const auto temp = path +
     L"." +
     std::to_wstring(GetCurrentProcessId()) +
@@ -278,7 +308,8 @@ bool replace(const std::wstring& path, HANDLE original, const std::string& bytes
       written == bytes.size() &&
       FlushFileBuffers(output.handle);
   }
-  if (ready) {
+  // Validate through the same reader as startup before displacing the user's INI.
+  if (ready && verify(temp, baseline, draft)) {
     if (original == INVALID_HANDLE_VALUE) {
       if (MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)) {
         return true;
@@ -365,7 +396,9 @@ bool save_editor_config(
         encoded.push_back(static_cast<char>(ch));
       }
     }
-    return encoded == bytes || replace(path, source.handle, encoded);
+    return encoded == bytes
+      ? verify(path, baseline, draft)
+      : replace(path, source.handle, encoded, baseline, draft);
   } catch (...) {
     return false;
   }

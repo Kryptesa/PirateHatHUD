@@ -162,6 +162,10 @@ in the same task, including any constraints passed to delegated agents.
 - `platform/editor_config` compares changed draft fields against the open-time
   baseline and latest INI, then stages a replacement in the same directory.
   Unrelated bytes survive. Ambiguous keys and conflicting edits fail the save.
+  Before replacement, the startup reader verifies the changed values in the
+  staged file. It also checks an unchanged file when the draft already matches.
+  Startup and live reads share inline comment handling and a first-section
+  fallback for UTF-8 BOM files that Windows profile reads can miss.
   The application requests a fresh live read after saving. The logging level
   has a separate owner-thread setter. Copying pins a readable file and byte
   count under the logger lock and releases the lock before clipboard access.
