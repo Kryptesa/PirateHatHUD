@@ -1,23 +1,22 @@
 [size=4][b]Description[/b][/size]
 
-Adds a small chest icon and a short sound when the Pirate King Hat detects nearby treasure. Useful if you play with helmets hidden and can't see the hat's usual cue.
+When the Pirate King Hat detects nearby treasure, a chest icon appears and a short alert plays. Both work even with helmets hidden.
 
-Equip the Pirate King Hat, then [b]hold F9 for half a second[/b] to open the new in-game editor. A quick tap still toggles the icon and sound. If you have changed the toggle key, use your own binding for both actions.
+[b]Hold F9 for half a second[/b] to open the editor. Tap it to toggle the icon and sound. If you remapped F9, use your chosen key for both actions.
 
 Source code and bug reports: [url=https://github.com/Kryptesa/PirateHatHUD]GitHub repository[/url].
 
 [size=4][b]In-game editor · New in 2.0.0[/b][/size]
 
 [list]
-[*]Drag the preview chest where you want it. Adjust the size and return delay, or click a number to type an exact value. Drag the title bar to move the panel and scroll to reach the lower controls.
-[*]Use Test Sound to hear your chosen volume. Set the cooldown between alerts and adjust the detection range if you enabled the radius override before launch.
+[*]Drag the chest into place and adjust its size and return delay. Click a number to enter an exact value.
+[*]Set the volume and cooldown between alerts. Use Test Sound to check the volume.
+[*]Adjust the detection range if you enabled the radius override before launch.
 [*]Select Apply to save changes to PirateHatHUD.ini. Reset only changes the draft. Cancel, Escape or another long press discards unsaved changes.
 [*]Expand Diagnostics to change logging, copy the current log or open the log folder.
 [/list]
 
-The editor is built in and uses English. It needs the icon enabled in the INI. If you use sound only, you can still edit the INI and tap your toggle key.
-
-[size=4][b]Installation instructions[/b][/size]
+[size=4][b]Installation[/b][/size]
 
 [b]With [url=https://github.com/faisalkindi/CrimsonDesert-UltimateModsManager]CDUMM (Crimson Desert Ultimate Mods Manager)[/url] or [url=https://www.nexusmods.com/crimsondesert/mods/633]DMM (Definitive Mod Manager)[/url]:[/b]
 
@@ -32,29 +31,25 @@ The editor is built in and uses English. It needs the icon enabled in the INI. I
 2. Place PirateHatHUD.asi and PirateHatHUD.ini together in the loader's plugin folder (usually bin64).
 3. Launch the game.
 
-The default icon and sound are built in; no separate PNG or WAV is needed.
-
 [b]Updating from 1.2.12[/b]
 
 Your current settings still work. Close the game and back up PirateHatHUD.ini and any custom PNG or WAV. In CDUMM or DMM, enable the existing mod before importing the update. Keep one copy of the ASI and restore your settings if the manager replaced them.
 
-[size=4][b]Main features[/b][/size]
+[size=4][b]Treasure alerts[/b][/size]
 
 [list]
-[*][b]Treasure indicator:[/b] a chest icon while the Pirate King Hat detects treasure.
-[*][b]Optional detection radius:[/b] adjust the hat's native detection range from 1 to 1000 meters, including its feather effect. Disabled by default; works independently of the icon and sound toggle.
-[*][b]Sound notification:[/b] one short alert when detection becomes active.
-[*][b]HUD visibility:[/b] the icon hides with the minimap, in menus and when the game's minimap draw state hides it during dialogue or cutscenes. It returns after a configurable delay, one second by default.
-[*][b]Audio controls[/b] — the alert follows the game's overall and effects volume. Use the editor to lower it further or mute it. Muted detections no longer start the cooldown.
-[*][b]Quiet menu transitions:[/b] alerts are suppressed in menus, while the minimap is hidden, while the mod is disabled and while the game is unfocused.
-[*][b]Customization:[/b] adjustable icon position, size, return delay and sound cooldown. Optional PirateHatHUD_treasure.png and PirateHatHUD_treasure.wav files beside the ASI replace the built-in assets. Custom sounds must be mono or stereo PCM WAV, 8-bit or 16-bit, 8-192 kHz, up to 8 MiB. Install custom assets manually and restart after changing these files. If the custom PNG cannot be decoded, the built-in chest appears instead.
-[*][b]Hotkeys:[/b] F9 toggles the icon and sound without changing the hat's detection radius. F10 stops the mod for the current session and restores its radius override if the value has not been changed by another mod. Both keys can be reassigned in the INI.
-[*][b]Display support:[/b] SDR, scRGB and HDR10 output.
+[*]Equip the Pirate King Hat to receive alerts. The icon stays visible while the hat detects treasure. The sound plays once when detection starts.
+[*]Opening a menu or hiding the minimap suppresses both alerts. The icon returns after one second by default.
+[*]The alert follows the game's overall and effects volume. It stays silent while the game is unfocused. Muted detections skip the cooldown.
 [/list]
+
+[b]Custom icon and sound[/b]
+
+Place PirateHatHUD_treasure.png or PirateHatHUD_treasure.wav beside the ASI and restart the game. If the PNG fails to load, the default chest appears. Use a mono or stereo PCM WAV, 8-bit or 16-bit, 8–192 kHz, up to 8 MiB.
 
 [size=4][b]Detection radius[/b][/size]
 
-To double the default 15-meter range, set these values in PirateHatHUD.ini and restart the game:
+The optional radius override affects the hat's detection range and feather effect even when you toggle alerts off. To double the default 15-meter range, edit PirateHatHUD.ini and restart the game.
 
 [code]
 [treasure]
@@ -62,15 +57,11 @@ enabled=1
 radius=30
 [/code]
 
-The radius accepts values from 1 to 1000 meters, including decimals. Once enabled at startup, change the radius in the editor and select Apply, or save the INI and wait about two seconds. Changing enabled requires a game restart. To return to the game's normal range, set enabled=0 and restart.
-
-This changes the hat's native detection, so the hat must still be equipped. It does not reveal treasure that the game has not made detectable. F9 affects only the icon and sound. The override changes memory during the current session and leaves game files and saves untouched.
-
-With enabled=0, the mod does not look up or modify the radius. If the game's detection data cannot be identified safely, the override is skipped. If another mod changes the same value, this mod leaves that value intact when stopping.
+Once enabled, adjust the radius in the editor or INI during play. To restore the game's range, set enabled=0 and restart. The override leaves game files and saves untouched.
 
 [size=4][b]Settings reference[/b][/size]
 
-Edit PirateHatHUD.ini beside the ASI. Save changes to the icon position, scale, return delay, force_show, notification volume or cooldown to see them in about one second. The radius has its own timing. Other manual edits require a restart.
+Edit PirateHatHUD.ini beside the ASI. Changes to icon position, scale, return delay, force_show, volume and cooldown take effect in about one second. The radius updates in about two seconds if enabled at launch. Other manual edits require a restart.
 
 [b][indicator][/b]
 [list]
@@ -87,13 +78,13 @@ Edit PirateHatHUD.ini beside the ASI. Save changes to the icon position, scale, 
 [list]
 [*][b]enabled[/b] — default 1; 0=off, 1=on. Enable treasure notifications.
 [*][b]cooldown_ms[/b] — default 1000; range 0-60000 milliseconds. Minimum interval between notifications.
-[*][b]volume_percent[/b] — default 100; range 0-100 percent. Additional volume after the game's overall/effects volume; 0 mutes, 50 halves amplitude. [b]Live:[/b] saved edits apply within about one second.
+[*][b]volume_percent[/b] — 0–100 percent, default 100. Set to 0 to mute or 50 to halve the sound amplitude.
 [/list]
 
 [b][treasure][/b]
 [list]
 [*][b]enabled[/b] — default 0; 0=off, 1=on. Enable the optional hat range override at the next game launch.
-[*][b]radius[/b] — default 15; range 1-1000 meters, decimals allowed. Hat detection radius. [b]Live:[/b] saved edits apply within about two seconds if enabled at startup.
+[*][b]radius[/b] — default 15. Accepts 1–1000 meters, including decimals.
 [/list]
 
 [b][hotkeys][/b]
@@ -111,18 +102,11 @@ You can use keys, mouse buttons or combinations such as Ctrl+K. Choose different
 [*][b]max_files[/b] — default 3; range 1-20. Total log files to keep, including the current file.
 [/list]
 
-The default icon position was chosen for 2560 x 1440. Adjust it for your HUD as needed. Missing or invalid values during live reload retain the last valid value.
-
-[size=4][b]Requirements[/b][/size]
-
-[list]
-[*]A compatible ASI loader. [url=https://github.com/faisalkindi/CrimsonDesert-UltimateModsManager]CDUMM[/url] and [url=https://www.nexusmods.com/crimsondesert/mods/633]DMM[/url] provide mod installation and ASI loader management.
-[*]The Pirate King Hat must be equipped for treasure notifications. For an icon-only setup check, set [indicator] force_show=1; this still requires a visible minimap and closed menus, and does not trigger sound.
-[/list]
+Missing or invalid values during live reload retain the last valid value.
 
 [size=4][b]Compatibility[/b][/size]
 
-Tested on Steam EXE 1.0.0.4090. This number can differ from the public patch number. Game updates may require a mod update.
+Tested on Steam EXE 1.0.0.4090. Supports SDR, scRGB and HDR10.
 
 [size=4][b]Bug reports and troubleshooting[/b][/size]
 
