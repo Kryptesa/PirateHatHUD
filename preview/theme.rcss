@@ -107,11 +107,18 @@ button:active { background-color: #564632; }
 button.selected, #apply { color: var(--field); background-color: var(--gold); border-color: var(--gold); }
 button.selected:hover, #apply:hover { background-color: var(--bright); }
 #close {
-  border: 0; background-color: transparent; font-size: 24dp; color: var(--paper);
+  display: flex; align-items: center; justify-content: center;
+  border: 0; background-color: transparent; --ink: var(--paper);
   width: 25dp; drag: block; flex-shrink: 0;
 }
-.classic #close { width: 32dp; height: 32dp; line-height: 32dp; }
-#close:hover { color: var(--gold); }
+.classic #close { width: 32dp; height: 32dp; }
+#close:hover, #close:focus-visible { --ink: var(--gold); background-color: var(--hover); }
+/* Keep the layout box even at 125% density, then scale about its center. */
+#close-mark {
+  width: 16dp; height: 16dp; transform: scale(0.8);
+  decorator: linear-gradient(45deg, transparent 41%, var(--ink) 47%, var(--ink) 53%, transparent 59%),
+    linear-gradient(135deg, transparent 41%, var(--ink) 47%, var(--ink) 53%, transparent 59%);
+}
 .step button { width: 30dp; height: 100%; line-height: 30dp; border-width: 0; font-size: 18dp; }
 #x-minus, #y-minus { border-right: 1px var(--line); }
 #x-plus, #y-plus { border-left: 1px var(--line); }
@@ -156,21 +163,25 @@ body:not(.relay) #panel #toggle { background-color: transparent; border-width: 0
 #toggle.selected #thumb { transform: translateX(22dp); }
 #test { width: 100%; }
 #diagnostics {
-  width: 100%; border-width: 1px 0 0 0; height: 51dp;
+  width: 100%; border-width: 1px 0 0 0; height: 51dp; padding: 0 10dp;
   background-color: transparent; line-height: 24dp; text-align: left;
 }
 #diagnostics:hover, #diagnostics:focus-visible {
   background-color: var(--hover); color: var(--bright); border-color: var(--line);
 }
 #arrow {
-  width: 10dp; height: 10dp; margin: 0 13dp 0 2dp;
-  border-top: 2dp var(--gold); border-right: 2dp var(--gold);
-  transform: rotate(45deg); transition: transform 0.15s cubic-in-out;
+  position: relative; flex: none; width: 14dp; height: 14dp; margin-right: 8dp;
+  transform: rotate(0deg); transition: transform 0.15s cubic-in-out;
 }
-#diagnostics.open #arrow { transform: rotate(135deg); }
-#mode { padding-right: 8dp; font-size: 14dp; }
+#arrow div {
+  position: absolute; left: -1dp; top: 2dp; width: 10dp; height: 10dp;
+  border-top: 2dp var(--gold); border-right: 2dp var(--gold);
+  transform: rotate(45deg);
+}
+#diagnostics.open #arrow { transform: rotate(90deg); }
+#mode { font-size: 14dp; }
 #details { display: none; }
-#details.open { display: block; }
+#details.open { display: block; padding-top: 12dp; }
 #details .buttons { margin-bottom: 12dp; }
 .buttons { column-gap: 8dp; }
 .buttons button { flex: 1; }

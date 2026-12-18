@@ -71,7 +71,6 @@
 .atlas #apply:hover { background-color: #a94826; }
 .atlas #test:hover { background-color: #d9b47766; }
 .atlas #scroll { padding-right: 20dp; }
-.atlas #close { font-family: Georgia; }
 .atlas #marker { border-color: #ffe5b0; }
 
 /* B. Lagoon */
@@ -302,6 +301,7 @@
 .glass input[type=range] sliderbar { box-shadow: #ffc46559 0 0 5dp; }
 .glass #toggle:not(.selected) { --fill: #11161a80; --hover-fill: var(--fill); }
 .gilded #apply:active { transition: none; background-color: #cb9550; }
+.gilded #close:active { --ink: #fff2dc; }
 .gilded #close:active, .gilded #cancel:active {
   transition: none; background-color: #efc78644; color: #fff2dc;
 }

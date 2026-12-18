@@ -59,7 +59,7 @@
           <div id="readout"><span id="distance">15 m</span><span> detection range</span></div>
         </div>
         <div id="bands"/>
-        <button id="close">×</button>
+        <button id="close" aria-label="Close"><div id="close-mark"/></button>
       </div>
       <div class="rule"><div class="gem"/><div class="ornament"><div/><div/></div></div>
       <div id="tabs">
@@ -111,7 +111,7 @@
           </div>
           <div class="hint" id="range-hint">Applied independently of the HUD</div>
         </div>
-        <button id="diagnostics"><div id="arrow"/><span>Diagnostics</span><span id="mode">Normal</span></button>
+        <button id="diagnostics"><div id="arrow"><div/></div><span>Diagnostics</span><span id="mode">Normal</span></button>
         <div id="details">
           <div class="buttons"><button id="off">Off</button><button id="normal">Normal</button><button id="detailed">Detailed</button></div>
           <div class="buttons"><button id="copy">Copy log</button><button id="folder">Open folder</button></div>

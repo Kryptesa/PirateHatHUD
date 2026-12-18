@@ -188,6 +188,18 @@ int test(Clock& clock) {
   CHECK(get("marker")->IsClassSet("hidden"));
   click("toggle");
   const auto baseline = get("panel")->GetOffsetHeight();
+  auto close_centered = [&]() {
+    auto* button = get("close");
+    auto* mark = get("close-mark");
+    if (!mark || mark->GetOffsetWidth() <= 0 || mark->GetOffsetWidth() != mark->GetOffsetHeight()) {
+      return false;
+    }
+    const auto dx = mark->GetAbsoluteLeft() - button->GetAbsoluteLeft();
+    const auto dy = mark->GetAbsoluteTop() - button->GetAbsoluteTop();
+    return std::abs(2 * dx + mark->GetOffsetWidth() - button->GetOffsetWidth()) <= 1.f &&
+      std::abs(2 * dy + mark->GetOffsetHeight() - button->GetOffsetHeight()) <= 1.f;
+  };
+  CHECK(close_centered());
   auto footer_gap = [&]() {
     auto* row = get("diagnostics");
     return get("footer")->GetAbsoluteTop() - row->GetAbsoluteTop() - row->GetOffsetHeight();
@@ -209,9 +221,15 @@ int test(Clock& clock) {
   };
   CHECK(equal_actions());
   CHECK(std::abs(footer_gap()) < 1.f);
+  ui->SetDimensions({2560, 1440});
+  ui->SetDensityIndependentPixelRatio(1.25f);
+  frame();
+  CHECK(close_centered());
+  CHECK(get("close")->GetOffsetWidth() == 40 && get("close-mark")->GetOffsetWidth() == 20);
   ui->SetDimensions({2400, 1440});
   ui->SetDensityIndependentPixelRatio(1.5f);
   frame();
+  CHECK(close_centered());
   CHECK(equal_actions());
   CHECK(std::abs(footer_gap()) < 1.f);
   click("compact");
@@ -297,6 +315,17 @@ int test(Clock& clock) {
     frame();
   }
   CHECK(get("scroll")->GetScrollTop() > 50);
+  auto* row = get("diagnostics");
+  auto* mode = get("mode");
+  const auto inset = get("arrow")->GetAbsoluteLeft() - row->GetAbsoluteLeft();
+  const auto right = row->GetAbsoluteLeft() + row->GetOffsetWidth();
+  CHECK(
+    inset >= 10 && std::abs(right - mode->GetAbsoluteLeft() - mode->GetOffsetWidth() - inset) <= 1.f
+  );
+  const auto gap = get("off")->GetAbsoluteTop() - row->GetAbsoluteTop() - row->GetOffsetHeight();
+  const auto next_gap =
+    get("copy")->GetAbsoluteTop() - get("off")->GetAbsoluteTop() - get("off")->GetOffsetHeight();
+  CHECK(gap >= 12 && std::abs(gap - next_gap) <= 1.f);
   click("detailed");
   CHECK(get("mode")->GetInnerRML() == "Detailed");
   ui->SetDimensions({1280, 720});
