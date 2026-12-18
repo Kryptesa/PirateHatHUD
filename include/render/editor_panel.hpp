@@ -18,8 +18,12 @@ private:
   int opened_frame_ = 0;
   bool dragging_icon_ = false;
   bool diagnostics_ = false;
+  float transition_ = 1.f;
+  float reveal_from_ = 0.f;
+  std::optional<float> scroll_from_;
   std::optional<EditorMessage> message_;
 
   bool drag_icon(ImVec2 panel_size);
+  float animate_diagnostics(float collapsed, float expanded, float viewport, bool resized);
 };
 } // namespace phi::render

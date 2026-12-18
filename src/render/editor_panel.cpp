@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <climits>
+#include <numbers>
 
 namespace phi::render {
 namespace {
@@ -300,7 +301,7 @@ void reset(EditorValues& values) {
   values.level = defaults.level;
 }
 
-void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAction& action) {
+void settings(const Canvas& c, EditorValues& values, EditorAction& action) {
   auto& hud = values.preview;
   c.heading(23, "Indicator");
   c.text(kRight, 23, "Drag the icon to move", kDim, kSmall, 1);
@@ -336,33 +337,64 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
     ? "Applied independently of the HUD"
     : "Enable [treasure] in the INI and restart";
   c.text(kLeft, 625, hint, kDim, kSmall);
+}
 
-  constexpr const char* names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"};
+const char* mode_label(LogLevel level) {
+  switch (level) {
+  case LogLevel::off:
+    return "Off";
+  case LogLevel::info:
+    return "Normal";
+  case LogLevel::debug:
+    return "Detailed";
+  case LogLevel::trace:
+    return "Trace";
+  case LogLevel::warn:
+    return "Warnings";
+  case LogLevel::error:
+    return "Errors";
+  }
+  return "";
+}
+
+bool diagnostics_row(const Canvas& c, LogLevel level, float reveal) {
   constexpr float padding = 10;
   constexpr float row_height = kFieldHeight + 2 * padding;
   constexpr float row_top = kSummary - row_height;
   constexpr float center = row_top + row_height / 2;
-  if (c.hit("##diagnostics", kLeft, row_top, kTrack, row_height)) {
-    diagnostics = !diagnostics;
-    ImGui::SetScrollY((diagnostics ? kExpanded : kSummary) * c.scale);
-  }
+  const bool clicked = c.hit("##diagnostics", kLeft, row_top, kTrack, row_height);
+  const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
   // Keep the one-pixel divider outside the row, just like the footer divider.
   c.divider(row_top - 1 / c.scale);
-  const auto color = c.button_face(kFieldX, row_top + padding, kFieldWidth, kFieldHeight);
-  c.heading(center, "Diagnostics");
-  c.text(kFieldX + 8, center, names[static_cast<int>(values.level)], kPaper, kSmall);
-  c.plus_minus(kRight - 15, center, !diagnostics, color);
-  if (!diagnostics) {
-    return;
+  if (hot) {
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    c.box(kLeft, row_top, kTrack, row_height, kHover);
   }
-  const auto mode = [&](float x, const char* name, LogLevel level) {
-    if (c.button(name, x, kSummary, 104, 35, values.level == level)) {
+
+  const auto color = hot ? kBright : kGold;
+  const auto p = c.point(kLeft + 8, center);
+  const float angle = reveal * std::numbers::pi_v<float> / 2;
+  const float dx = std::cos(angle) * c.scale;
+  const float dy = std::sin(angle) * c.scale;
+  const auto rotate = [&](float x, float y) {
+    return ImVec2{p.x + x * dx - y * dy, p.y + x * dy + y * dx};
+  };
+  const ImVec2 points[] = {rotate(-3, -6), rotate(3, 0), rotate(-3, 6)};
+  c.draw->AddPolyline(points, 3, color, 2.2f * c.scale, ImDrawFlags_None);
+  c.text(kLeft + 22, center, "Diagnostics", color, kHeading);
+  c.text(kRight - 8, center, mode_label(level), kDim, kText, 1);
+  return clicked;
+}
+
+void diagnostics_controls(const Canvas& c, EditorValues& values, EditorAction& action) {
+  const auto mode = [&](float x, LogLevel level) {
+    if (c.button(mode_label(level), x, kSummary, 104, 35, values.level == level)) {
       values.level = level;
     }
   };
-  mode(kLeft, "Off", LogLevel::off);
-  mode(kLeft + 110, "Normal", LogLevel::info);
-  mode(kRight - 104, "Detailed", LogLevel::debug);
+  mode(kLeft, LogLevel::off);
+  mode(kLeft + 110, LogLevel::info);
+  mode(kRight - 104, LogLevel::debug);
   if (c.button("Copy log", kLeft, 749, 158, 36)) {
     action = EditorAction::copy_log;
   }
@@ -483,6 +515,38 @@ bool EditorPanel::drag_icon(ImVec2 panel_size) {
   return !over_panel;
 }
 
+float EditorPanel::animate_diagnostics(
+  float collapsed,
+  float expanded,
+  float viewport,
+  bool resized
+) {
+  const auto& io = ImGui::GetIO();
+  if (resized) {
+    transition_ = 1.f;
+    scroll_from_.reset();
+    ImGui::SetNextWindowScroll({0, 0});
+  }
+  if (io.MouseWheel != 0 || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    scroll_from_.reset();
+  }
+
+  transition_ = std::min(1.f, transition_ + io.DeltaTime / .15f);
+  const float t = transition_ * transition_ * (3 - 2 * transition_);
+  const float reveal = std::lerp(reveal_from_, diagnostics_ ? 1.f : 0.f, t);
+  // Shrink the scroll range gradually as well, or ImGui clamps it in one frame on close.
+  ImGui::SetNextWindowContentSize({0, std::round(std::lerp(collapsed, expanded, reveal))});
+  if (scroll_from_) {
+    const float limit = (diagnostics_ ? expanded : collapsed) - viewport;
+    const float target = diagnostics_ ? limit : std::min(*scroll_from_, limit);
+    ImGui::SetNextWindowScroll({0, std::round(std::lerp(*scroll_from_, target, t))});
+    if (transition_ == 1.f) {
+      scroll_from_.reset();
+    }
+  }
+  return reveal;
+}
+
 EditorAction EditorPanel::draw() {
   const auto display = ImGui::GetIO().DisplaySize;
   const auto scale = panel_scale(display);
@@ -533,17 +597,27 @@ EditorAction EditorPanel::draw() {
     const float bottom = height - kFooter;
     ImGui::SetCursorScreenPos(panel.point(10, kHeader));
     // Measure both heights from the same snapped edge to avoid a spurious scrollbar.
-    const auto content = panel.size(10, kHeader, kWidth - 20, diagnostics_ ? kExpanded : kSummary);
-    ImGui::SetNextWindowContentSize({0, content.y});
-    if (resized) {
-      ImGui::SetNextWindowScroll({0, 0});
-    }
+    const float collapsed = panel.size(10, kHeader, kWidth - 20, kSummary).y;
+    const float expanded = panel.size(10, kHeader, kWidth - 20, kExpanded).y;
     const auto body_size = panel.size(10, kHeader, kWidth - 20, bottom - kHeader);
+    const float reveal = animate_diagnostics(collapsed, expanded, body_size.y, resized);
     if (ImGui::BeginChild("settings", body_size, 0, ImGuiWindowFlags_NoBackground)) {
       const ImVec2 origin{panel.origin.x, ImGui::GetCursorScreenPos().y};
       // InputText can hold an unsubmitted edit across a close and immediate reopen.
       ImGui::PushID(opened_frame_);
-      settings({origin, scale}, values, diagnostics_, action);
+      const Canvas body{origin, scale};
+      settings(body, values, action);
+      if (diagnostics_row(body, values.level, reveal)) {
+        diagnostics_ = !diagnostics_;
+        transition_ = 0.f;
+        reveal_from_ = reveal;
+        scroll_from_ = ImGui::GetScrollY();
+      }
+      if (reveal > 0) {
+        ImGui::BeginDisabled(!diagnostics_);
+        diagnostics_controls(body, values, action);
+        ImGui::EndDisabled();
+      }
       ImGui::PopID();
     }
     ImGui::EndChild();

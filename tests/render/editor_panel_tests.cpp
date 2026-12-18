@@ -37,6 +37,13 @@ struct Fixture {
     return action;
   }
 
+  void advance(float seconds) {
+    const float previous = io.DeltaTime;
+    io.DeltaTime = seconds;
+    frame();
+    io.DeltaTime = previous;
+  }
+
   bool frame_has_color(ImU32 color) const {
     for (const auto& vertex : ImGui::GetBackgroundDrawList()->VtxBuffer) {
       if (vertex.col == color) {
@@ -208,8 +215,7 @@ int main() {
   CHECK(ui.click(165, 536) == EditorAction::test_sound);
   CHECK(ui.frame() == EditorAction::none);
 
-  // At 125% the collapsed body fits exactly. Hovering the label highlights only
-  // the right-hand control, aligned with the one-pixel borders of the Scale field.
+  // At 125% the collapsed body fits exactly. The entire disclosure row is a target.
   ui.display({2560, 1440}, {2058, 195});
   ui.wheel(-1);
   ui.move(100, 925);
@@ -218,17 +224,54 @@ int main() {
   CHECK(ui.has_fill(border, 309, 208, 132, 1));
   CHECK(ui.has_fill(track, 36, 264, 405, 5));
   CHECK(ui.has_fill(border, 440, 209, 1, 37));
-  // Both dividers sit outside the row, leaving 12 clear pixels on each side.
+  CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_Hand);
   CHECK(ui.has_fill(border, 36, 896, 405, 1));
-  CHECK(ui.has_fill(hover, 309, 909, 132, 39));
-  CHECK(ui.has_fill(bright, 309, 947, 132, 1));
+  CHECK(ui.has_fill(hover, 36, 897, 405, 64));
   CHECK(ui.has_fill(border, 36, 960, 405, 1));
+  ui.move(420, 925);
+  CHECK(ImGui::GetMouseCursor() == ImGuiMouseCursor_Hand);
+  CHECK(ui.has_fill(hover, 36, 897, 405, 64));
+
+  // Opening and closing both pass through the midpoint instead of snapping.
   ui.click(420, 925);
-  ui.frame();
-  ui.frame();
+  CHECK(ui.has_fill(border, 36, 896, 405, 1));
+  ui.advance(.075f);
+  CHECK(ui.has_fill(border, 36, 830, 405, 1));
+  CHECK(ui.has_fill(border, 36, 960, 405, 1));
+  ui.advance(.075f);
+  CHECK(ui.has_fill(border, 36, 765, 405, 1));
   ui.click(380, 845);
   CHECK(values.level == phi::LogLevel::debug);
-  ui.click(420, 794);
+  ui.click(45, 794);
+  ui.advance(.075f);
+  CHECK(ui.has_fill(border, 36, 830, 405, 1));
+  ui.advance(.075f);
+  CHECK(ui.has_fill(border, 36, 896, 405, 1));
+
+  // Manual scrolling cancels the automatic motion without closing the section.
+  ui.click(100, 925);
+  ui.advance(.075f);
+  ui.wheel(4);
+  ui.advance(.2f);
+  CHECK(ui.has_fill(border, 36, 896, 405, 1));
+  ui.wheel(-4);
+  CHECK(ui.has_fill(border, 36, 765, 405, 1));
+  ui.click(100, 794);
+  ui.advance(.2f);
+
+  // Reverse a partial opening, then resize during a new transition.
+  ui.click(100, 925);
+  ui.advance(.075f);
+  ui.click(100, 850);
+  ui.advance(.2f);
+  CHECK(ui.has_fill(border, 36, 896, 405, 1));
+  ui.click(100, 925);
+  ui.advance(.075f);
+  ui.display({1920, 1080}, {1514, 120});
+  ui.advance(.2f);
+  CHECK(ui.has_fill(border, 29, 716, 324, 1));
+  ui.click(100, 740);
+  ui.advance(.2f);
 
   // At 720p the body scrolls while the header and footer stay fixed.
   ui.display({1280, 720}, {874, 72});
@@ -236,6 +279,9 @@ int main() {
   ui.wheel(-12);
   ui.click(113, 480);
   CHECK(values.level == phi::LogLevel::warn);
+  for (int i = 0; i < 10; ++i) {
+    ui.frame();
+  }
   ui.click(294, 417);
   CHECK(values.level == phi::LogLevel::debug);
   ui.click(80, 417);
