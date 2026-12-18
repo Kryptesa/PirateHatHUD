@@ -1,0 +1,76 @@
+2.0.0
+Added an in-game settings editor. Hold F9 for half a second to open it.
+Added drag-and-drop icon positioning and live preview.
+Added in-game controls for icon size, return delay, sound volume and cooldown.
+Added in-game detection radius adjustment.
+Added a Diagnostics panel with logging controls and quick log access.
+Added live INI reloading for HUD settings and sound cooldown.
+Added smooth fade animations for the editor and treasure icon.
+Reduced CPU usage during gameplay.
+Fixed muted alerts triggering the sound cooldown.
+Added automatic fallback to the default icon when a custom PNG fails to load.
+
+1.2.12
+Restored treasure alerts on Crimson Desert (Steam EXE 1.0.0.4090).
+Restored the optional detection radius override.
+
+1.2.11
+Updated treasure alerts and detection radius support for Crimson Desert 2.07.00 (Steam EXE 1.0.0.3999).
+
+1.2.10
+Fixed an issue where the configured detection radius was ignored on Crimson Desert 2.06.01 (Steam EXE 1.0.0.3850).
+
+1.2.9
+Restored treasure alerts on Crimson Desert 2.06.01 (Steam EXE 1.0.0.3850).
+
+1.2.8
+Restored the optional detection radius override on Crimson Desert 2.06.00 (Steam EXE 1.0.0.3840).
+
+1.2.7
+Restored treasure alerts on Crimson Desert 2.06.00 (Steam EXE 1.0.0.3840).
+
+1.2.6
+Added automatic detection of known minimap, menu and audio settings layouts to improve compatibility with game updates.
+
+1.2.5
+Restored treasure alerts on Crimson Desert 2.05.00 (Steam EXE 1.0.0.3663).
+
+1.2.4
+Expanded hotkey support to include keyboard keys, mouse buttons and modifier combinations.
+Added support for disabling individual hotkeys by clearing their INI values.
+Improved handling of missing, invalid and conflicting hotkey assignments.
+
+1.2.3
+Fixed an issue where cached UI data could be mistaken for additional minimap and world map objects.
+
+1.2.2
+Fixed false treasure alerts caused by unrelated detection effects.
+
+1.2.1
+Restored the treasure icon and notification sound after the game update.
+
+1.2.0
+Added sound-only mode using show_icon=0.
+Improved compatibility with Intel XeSS Frame Generation.
+Improved rendering recovery after resolution changes.
+Reduced skipped icon draws under heavy GPU load.
+Added rendering diagnostics to help investigate icon flickering.
+
+1.1.0
+Added an optional detection radius override ranging from 1 to 1000 meters, including decimal values.
+Added live reloading of detection radius changes during gameplay.
+Added automatic restoration of the original detection radius when stopping the mod, provided the value remains unchanged.
+Improved INI documentation with default values, supported ranges and restart requirements.
+
+1.0.3
+Fixed a startup crash during graphics initialization.
+Improved graphics hook stability and added regression tests.
+
+1.0.2
+Added hardware and system diagnostics to log files.
+Added detailed startup and rendering diagnostics.
+Improved graphics error reporting.
+Reduced duplicate error messages in logs.
+
+1.0.1
+Fixed crashes when switching upscalers or frame generation settings.

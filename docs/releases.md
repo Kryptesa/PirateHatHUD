@@ -22,6 +22,11 @@ branch for the manual Run workflow button to appear.
 2. Set the same mod version in `CMakeLists.txt`, `README.md`, `CHANGELOG.md` and
    `release_notes.md`. Move ready changes out of Unreleased into the version's
    changelog section. Release notes must begin with `# Pirate Hat HUD X.Y.Z`.
+   Summarize that section for players at the top of [nexus_changelog.txt](../nexus_changelog.txt).
+   Put the version number alone on the first line, followed by one change per
+   line without bullets or markup. Separate versions with one blank line.
+   Include the file in the release commit. When posting to Nexus, copy only
+   the changes for the new version. Nexus supplies the heading and bullets.
 3. Run formatting checks and `./cmake/Build.ps1`. Record actual validation and
    game compatibility in the notes; do not describe pending checks as passed.
 4. Commit the release files with the exact subject `Release X.Y.Z` and the

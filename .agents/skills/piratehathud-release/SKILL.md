@@ -23,6 +23,12 @@ Check local and remote tags, GitHub releases (including drafts), and any previou
 
 1. Compare the candidate with the last published tag. Summarize the changes players will see. Use actual test results and distinguish an in-game check of the fix from testing the final archive. Write the release materials in English.
 2. Set the version in `CMakeLists.txt`, update the current version and ZIP references in `README.md`, add the dated section to `CHANGELOG.md`, and write `release_notes.md` headed `# Pirate Hat HUD X.Y.Z`. Keep earlier release history intact.
+
+   For every new release, including hotfixes, use the matching `CHANGELOG.md` section to prepare [nexus_changelog.txt](../../../nexus_changelog.txt). Include this file in the release commit.
+
+   - Put the bare version number (`X.Y.Z`) on the first line. Prepend the new block or update it in place on a retry. Keep older entries intact, newest first, with one blank line between versions.
+   - Write short English changes for players, one complete change per line. Nexus renders each line as a list item. Omit bullet markers, Markdown, BBCode, manual line breaks within a change and blank lines within a version.
+   - Keep relevant game versions and controls. Skip internal implementation details, test reports, installation steps and references to other mods. Review the summary against the source changelog before staging.
 3. Run the formatting check, the Release build with architecture-check and CTest, and the research-tool tests. The [Prepare release workflow](../../../.github/workflows/prepare-release.yml) specifies the commands and dependencies. Record the results and any outstanding gameplay checks.
 4. Validate the candidate with `python tools/release/check_release.py --tag $tag --subject "Release $version"` and `git diff --check`. Stage the release files, review the staged diff, and commit with subject `Release X.Y.Z` and the required `Changes:`, `Validation:`, and `Compatibility:` paragraphs. Run the metadata validator again using the actual commit subject.
 5. Create the annotated tag on that commit. For a fresh release, push the branch and that specific tag together.
@@ -58,4 +64,4 @@ python .agents/skills/piratehathud-release/scripts/verify_draft.py $tag $runId
 
 The verifier checks the successful workflow's log for the tag, packaged commit, and ZIP digest. It compares the draft notes with the tagged file, downloads the attachment into a temporary directory, verifies its SHA-256 against both Actions and GitHub Releases, checks the package contents, and reads the draft state again. For a historical run that predates digest logging, report which evidence is available and that the archive's build-time hash was not recorded.
 
-Report the draft URL, Actions run URL, tag and commit, ZIP name and SHA-256, and any outstanding in-game checks. Leave the verified release in draft for review.
+Report the draft URL, Actions run URL, tag and commit, ZIP name and SHA-256, and any outstanding in-game checks. Link to the current Nexus entry in `nexus_changelog.txt` for copying without the version header. Leave the verified release in draft for review.
