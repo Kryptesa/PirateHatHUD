@@ -1,5 +1,28 @@
 # PirateHatHUD roadmap
 
+## Priority — Observer CPU cost and input latency
+
+See the [observer audit and migration plan](docs/observer-audit.md) for evidence,
+compatibility requirements, performance targets and rollback criteria.
+Keep each stage independently testable. No new hooks in P0–P3.
+
+- [x] Audit the released polling path and editor branch. Reproduce the region
+  query cost locally and run the existing Release suite against the reader experiment.
+- [ ] **P0.** Measure per-observer costs, input latency and frame times in game.
+  Compare the scoped reader alone with both baselines. If reproduced on 1.2.12,
+  evaluate an isolated hotfix without the editor.
+- [ ] **P1.** Service input before expensive work. Use capture generations,
+  the menu opening latch and monotonic deadlines to schedule validation.
+  Preserve the 500 ms hold, return delay and sound suppression rules.
+- [ ] **P2.** Share one live UI traversal per due layout. Keep independent
+  identity, ambiguity, lifetime and minimap visibility checks.
+- [ ] **P3.** Eliminate idle audio and unused UI reads where correctness allows.
+  Keep recovery checks, radius ownership and live INI behavior.
+- [ ] **P4.** Only pursue a minimap event source if measured costs justify it
+  and it covers ancestor visibility changes and UI replacement.
+- [ ] Before shipping each candidate, run isolated CrimsonRoute and WaypointRoute
+  comparisons, both load orders, scanner regressions, resize and shutdown checks.
+
 ## 1.3.0 — Refactoring, fixes and live configuration
 
 Ship the refactoring, live INI updates and in-game editor together in one update
