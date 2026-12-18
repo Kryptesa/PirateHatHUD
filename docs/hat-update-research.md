@@ -53,7 +53,7 @@ unique instruction pair and looks up its enclosing function in the PE exception
 directory. On 4090 the prologue saves R8 at entry RSP+0x18 and sets RBP to
 entry RSP-0x1E8. Their difference gives 0x200. The probe requires matching
 reloads before and after the pair. It recognizes one specific prologue shape.
-These checks do not prove which command identifies the hat.
+The slot alone cannot identify the command used by the finder.
 
 ### Radius
 
@@ -71,20 +71,69 @@ unique. The probe does not use a build fingerprint or expected addresses.
 | Chart vtable | 0x5F0C2C8 | Yes |
 | Finder vtable | 0x5F4E150 | Yes |
 
-### Next experiment
+## Finder command experiment on 4090
 
-1. Run the unchanged probe on another real EXE and save results before
-   adjusting any signatures. Compare each value to an independent control.
-2. Check whether a read-only traversal of the named hat chart can corroborate
-   the command using its key, owner, unique finder, treasure kinds and event
-   fields. The existing resolver already expects the command, so its successful
-   lookup alone would be circular evidence. Exercise related finders and
-   unknown commands with radius override disabled. Keep code shared only
-   through the existing game module boundaries.
-3. Compare proposed decisions against the known profile without publishing
-   events or writing radius changes from the experiment. Require independent
-   evidence for the manager index and ownership rules. Keep the existing
-   two-sample and compare/exchange protections. If evidence is insufficient,
-   keep the affected feature on verified profiles.
+The command identifies the shared finder type. Other finders can use the same
+command. The observer still needs the hat's condition, category, equipment
+requirement, enter and exit events and drop condition. The radius resolver
+also checks the named chart, ownership, finder identity and treasure kinds.
+
+### Two checks without the game version
+
+1. Starting at the unique finder vtable installation, the probe identifies the
+   enclosing constructor via the PE exception directory. On 4090 the constructor
+   at RVA `0x266FF30` puts a byte in a local variable and passes its address to
+   the base initializer at `0x2676380`. The probe checks the matching local
+   offsets, the direct call target and the initializer's register saves and
+   byte copy to the descriptor field at `+0x4C`. The immediate byte is `0xBF`.
+2. The factory at `0x2670490` dispatches on an unsigned byte. The probe resolves
+   its RVAs from the dispatch instructions. It groups cases by address and
+   preserves each original table index. A unique case must call the same
+   constructor. Its index on 4090 is `0xBF`. A disagreement returns no command.
+
+Neither check uses the EXE fingerprint, a list of known commands, the two
+chart roots or the radius setting. Both checks depend on correctly locating
+the finder constructor. These are narrow instruction patterns, not a proof
+of data flow across arbitrary compiler changes.
+
+A separate one-time comparison followed direct calls in all 215 factory
+cases. In 211 cases the constructor passed a recognizable byte argument to
+the same base initializer. All 211 values matched their table indices. The
+other four cases were inconclusive. The old commands `0xC0` and `0xC1` still
+exist on this build and select other constructors. Trying a list of past
+commands would weaken the filter.
+
+### Controls
+
+A private copy-on-write mapping of the installed file allowed changes to
+the test input without changing the game on disk. Both timestamp and image
+size were zeroed in this mapping. The unmodified command was recovered as
+`0xBF`. The following changes were tested separately for `0xC0`, `0xC1`
+and `0x42`.
+
+| Change | Result for each replacement |
+| --- | --- |
+| Change only the constructor byte | Rejected |
+| Swap only the two dispatch entries | Rejected |
+| Change the byte and swap the matching entries | Recovered the new value |
+
+Synthetic PE tests cover a missing chart lookup, duplicate sites, aliasing,
+mismatched commands and an incorrect destination field. C++ replays pass
+the hypothetical `0x42` to the existing detector and chart reader. The old
+profile rejects it and the matching profile accepts it. The detector still
+rejects the related finder and the chart lookup performs no writes.
+
+### Remaining evidence
+
+1. Run the unchanged probe on a second real EXE before adjusting patterns.
+   All renumbering experiments so far used the 4090 code shape.
+2. Compare the result with an independently identified live hat descriptor
+   while the radius override is disabled. A successful lookup that already
+   filters on the candidate command is circular evidence. Include equipment
+   changes and unrelated finder events.
+3. Compare proposed decisions against a trusted profile without publishing
+   events or writing radius changes. Verify the manager index, treasure kinds
+   and ownership rules separately. Keep the existing two-sample and
+   compare/exchange protections. Keep unproven paths on verified profiles.
 
 The probe is an offline research tool. It adds no hooks or polling to the mod.

@@ -32,6 +32,35 @@ def pattern(text):
   return b"".join(b"." if x == "??" else re.escape(bytes.fromhex(x)) for x in text.split())
 
 
+# The finder constructor passes the address of a local command byte to the
+# base initializer, then installs the finder vtable at the matched site.
+FINDER_PREFIX = re.compile(
+    pattern("48 89 4c 24 08 53 48 83 ec 20 48 8b d9 c6 44 24")
+    + rb"(?P<local>.)(?P<command>.)" + pattern("48 8d 54 24") + rb"(?P=local)\xe8(?P<call>.{4})"
+    + pattern("90 48 8d 05 ?? ?? ?? ?? 48 89 03 c6 43 58 01 c6 43 4e 01 "
+              "48 8d 05 ?? ?? ?? ?? 48 89 03"), re.DOTALL)
+DISPATCH = re.compile(
+    pattern("80 fa") + rb"(?P<limit>.)" + pattern("0f 87 ?? ?? ?? ?? 0f b6 c2 48 8d 15")
+    + rb"(?P<base>.{4})" + pattern("8b 84 82") + rb"(?P<table>.{4})"
+    + pattern("48 03 c2 ff e0"), re.DOTALL)
+CREATE = re.compile(pattern("48 85 f6 74 0d 48 8b ce e8") + rb"(?P<call>.{4})"
+                    + pattern("48 8b f0 eb 03 48 8b f7 e9 ?? ?? ?? ??"), re.DOTALL)
+
+
+def relative(start, match, field):
+  return start + match.end(field) - match.start() + struct.unpack("<i", match[field])[0]
+
+
+def stores_command(code):
+  # The initializer saves RDX (argument) in R15 and RCX (this) in RSI.
+  # Require the known byte transfer to the field read by the observer.
+  save = bytes.fromhex("4c 8b fa 48 8b f1")
+  transfer = bytes.fromhex("41 0f b6 07 88 46 4c c7 46 4d ff 00 00 00")
+  return (code.count(save) == code.count(transfer) == 1
+          and save in code[:64] and transfer in code[-64:]
+          and code.index(save) < code.index(transfer))
+
+
 def saved_slot(code, enter):
   # RAX = entry RSP. The function homes R8 at [RAX+disp8] before setting
   # RBP = RAX + disp32. Require the exact known register saves and two reloads.
@@ -83,7 +112,12 @@ class Image:
           yield base + match.start() - start, match
           pos = match.start() + 1
 
-  def slot(self, enter):
+  def unique(self, regex):
+    hits = self.matches(regex)
+    first = next(hits, None)
+    return first if first is not None and next(hits, None) is None else None
+
+  def function(self, site, length=1):
     rva, size = self.exceptions
     offset, _ = self.locate(rva, size)
     if offset is None or size % 12:
@@ -91,8 +125,8 @@ class Image:
     function = None
     for pos in range(offset, offset + size, 12):
       begin, end = struct.unpack_from("<II", self.data, pos)
-      if begin <= enter < end:
-        if function is not None or enter + 48 > end:
+      if begin <= site < end:
+        if function is not None or site + length > end:
           return None
         function = begin, end
     if function is None:
@@ -101,7 +135,57 @@ class Image:
     offset, flags = self.locate(begin, end - begin)
     if not flags & EXECUTE or end - begin > 65536:
       return None
-    return saved_slot(self.data[offset:offset + end - begin], enter - begin)
+    return begin, self.data[offset:offset + end - begin]
+
+  def slot(self, enter):
+    function = self.function(enter, 48)
+    if function is None:
+      return None
+    begin, code = function
+    return saved_slot(code, enter - begin)
+
+  def factory_command(self, constructor):
+    dispatch = self.unique(DISPATCH)
+    if not dispatch:
+      return None
+    site, match = dispatch
+    function = self.function(site, len(match[0]))
+    if not function or relative(site, match, "base") != 0:
+      return None
+    begin, code = function
+    table, = struct.unpack("<i", match["table"])
+    count = match["limit"][0] + 1
+    first = site + len(match[0])
+    if table < first or table + 4 * count > begin + len(code):
+      return None
+    entries = struct.unpack_from(f"<{count}I", code, table - begin)
+    if len(set(entries)) != count or min(entries) < first or max(entries) >= table:
+      return None
+    # Case blocks are not in command order. Reject aliases and multiple
+    # cases calling the same constructor, even if one has the expected byte.
+    cases = sorted(entries)
+    results = []
+    for start, end in zip(cases, cases[1:] + [table]):
+      for call in CREATE.finditer(code, start - begin, end - begin):
+        if relative(begin + call.start(), call, "call") == constructor:
+          results.append(entries.index(start))
+    return results[0] if len(results) == 1 else None
+
+  def command(self, finder):
+    site_size = 4 + sum(len(part.split()) for part in SITES["finder_vtable"])
+    function = self.function(finder, site_size) if finder is not None else None
+    if not function:
+      return None
+    constructor, code = function
+    prefix = FINDER_PREFIX.fullmatch(code, 0, finder - constructor)
+    if not prefix:
+      return None
+    target = relative(constructor, prefix, "call")
+    initializer = self.function(target)
+    if not initializer or initializer[0] != target or not stores_command(initializer[1]):
+      return None
+    command = prefix["command"][0]
+    return command if self.factory_command(constructor) == command else None
 
   def plausible(self, rva, vtable):
     pos, flags = self.locate(rva, 8, virtual=not vtable)
@@ -112,27 +196,29 @@ class Image:
     entry, = struct.unpack_from("<Q", self.data, pos)
     return not flags & WRITE and bool(self.locate(entry - self.base, 1)[1] & EXECUTE)
 
-  def candidate(self, site):
+  def reference(self, site):
     left, right = SITES[site]
     regex = re.compile(pattern(left) + b"(.{4})" + pattern(right), re.DOTALL)
-    hits = self.matches(regex)
-    first = next(hits, None)
-    if first is None or next(hits, None) is not None:
-      return None
+    first = self.unique(regex)
+    if first is None:
+      return None, None
     start, match = first
-    delta, = struct.unpack("<i", match[1])
-    target = start + match.end(1) - match.start() + delta
-    return target if self.plausible(target, site.endswith("_vtable")) else None
+    target = relative(start, match, 1)
+    if not self.plausible(target, site.endswith("_vtable")):
+      return None, None
+    return start, target
 
   def report(self):
-    pairs = self.matches(PAIR)
-    first = next(pairs, None)
-    unique = first is not None and next(pairs, None) is None
-    slot = self.slot(first[0]) if unique else None
-    targets = {name: self.candidate(name) for name in SITES}
+    pair = self.unique(PAIR)
+    slot = self.slot(pair[0]) if pair else None
+    sites = {name: self.reference(name) for name in SITES}
+    targets = {name: target for name, (_, target) in sites.items()}
+    finder, vtable = sites["finder_vtable"]
+    command = self.command(finder) if list(targets.values()).count(vtable) == 1 else None
     return {
-        "pair": hex(first[0]) if unique else None,
+        "pair": hex(pair[0]) if pair else None,
         "saved_slot": hex(slot) if slot else None,
+        "finder_command": hex(command) if command is not None else None,
         "range_candidates": {k: hex(v) if v else None for k, v in targets.items()},
         "six_distinct_targets": None not in targets.values() and len(set(targets.values())) == 6,
     }
@@ -148,7 +234,8 @@ def main():
   except (OSError, ValueError, struct.error) as error:
     parser.error(str(error))
   print(json.dumps(report, indent=2))
-  return 0 if report["saved_slot"] and report["six_distinct_targets"] else 1
+  complete = report["saved_slot"] and report["finder_command"] and report["six_distinct_targets"]
+  return 0 if complete else 1
 
 
 if __name__ == "__main__":

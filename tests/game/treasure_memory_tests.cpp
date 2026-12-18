@@ -53,11 +53,16 @@ int main() {
   std::array<std::uint8_t, 0x210> frame{};
   const auto frame_address = reinterpret_cast<std::uintptr_t>(frame.data());
   auto source = reinterpret_cast<std::uintptr_t>(descriptor.data());
-  for (const auto layout : {original, moved, current, hotfix, patch207, build_4090}) {
+  // Replay a command renumbering without adding a build or widening the filter.
+  constexpr detail::TreasureDescriptorLayout renumbered{0x200, 0x42};
+  for (const auto layout : {original, moved, current, hotfix, patch207, build_4090, renumbered}) {
     frame.fill(0);
     descriptor[0x4C] = layout.command;
     std::memcpy(frame.data() + layout.stack_offset, &source, sizeof(source));
     CHECK(detail::is_hat_treasure_source(frame_address, layout));
+    if (layout.command == renumbered.command) {
+      CHECK(!detail::is_hat_treasure_source(frame_address, build_4090));
+    }
     const auto other_stack = layout.stack_offset == 0x200 ? original : moved;
     CHECK(!detail::is_hat_treasure_source(frame_address, other_stack));
 

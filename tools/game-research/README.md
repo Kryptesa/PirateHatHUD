@@ -26,12 +26,16 @@ file without executing it. No game session or third-party packages are needed.
 python tools/game-research/probe-hat.py "C:\path\to\CrimsonDesert.exe"
 ```
 
-The JSON reports relative addresses and the candidate descriptor slot.
-Exit code 0 means the probe found a slot and six distinct range candidates.
+The JSON reports relative addresses, the saved descriptor slot and a
+`finder_command` candidate. The command requires agreement between the
+finder constructor and the dispatch table. It can be recovered when either
+chart root is missing. Incomplete evidence for a field produces `null`.
+
+Exit code 0 requires a slot, a command and six distinct range candidates.
 Code 1 means incomplete or ambiguous evidence. Code 2 indicates a file,
-format or argument error. Compare with a separately verified profile.
-The probe cannot certify the finder command, live chart or safety of writes.
-See the [first experiment](../../docs/hat-update-research.md).
+format or argument error. Compare the result with a separately verified
+profile. The probe cannot certify live identity or the safety of writes.
+See the [experiments](../../docs/hat-update-research.md).
 
 ## Collecting baseline data
 

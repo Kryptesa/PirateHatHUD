@@ -44,7 +44,79 @@ def add_site(data, site, start, target):
   data[start:start+len(block)] = block
 
 
+def command_fixture(command=0xbf):
+  data = fixture()
+  # Synthetic finder, base initializer and dispatch function. RVAs in the
+  # executable section equal file offsets + 0xc00.
+  struct.pack_into("<I", data, 0x98 + 140, 48)
+  for i, (start, end) in enumerate([(0x6a7, 0x710), (0x710, 0x790), (0x790, 0xc00)]):
+    struct.pack_into("<III", data, 0xc0c + 12*i, start + 0xc00, end + 0xc00, 0)
+  prefix = bytes.fromhex("48 89 4c 24 08 53 48 83 ec 20 48 8b d9 c6 44 24 38")
+  prefix += bytes([command]) + bytes.fromhex("48 8d 54 24 38 e8")
+  prefix += struct.pack("<i", 0x710 - (0x6a7 + len(prefix) + 4))
+  prefix += bytes.fromhex("90 48 8d 05 00 00 00 00 48 89 03 c6 43 58 01 c6 43 4e 01 "
+                          "48 8d 05 00 00 00 00 48 89 03")
+  data[0x6a7:0x6e0] = prefix
+  data[0x710:0x716] = bytes.fromhex("4c 8b fa 48 8b f1")
+  data[0x760:0x76e] = bytes.fromhex("41 0f b6 07 88 46 4c c7 46 4d ff 00 00 00")
+  dispatch = bytes.fromhex("80 fa c3 0f 87 00 00 00 00 0f b6 c2 48 8d 15")
+  dispatch += struct.pack("<i", -(0x1390 + 19)) + bytes.fromhex("8b 84 82")
+  dispatch += struct.pack("<I", 0x14b0) + bytes.fromhex("48 03 c2 ff e0")
+  data[0x790:0x790+len(dispatch)] = dispatch
+  create = bytes.fromhex("48 85 f6 74 0d 48 8b ce e8")
+  create += struct.pack("<i", 0x6a7 - (0x7b0 + 13))
+  create += bytes.fromhex("48 8b f0 eb 03 48 8b f7 e9 00 00 00 00")
+  data[0x7b0:0x7b0 + len(create)] = create
+  entries = list(range(0x13ec, 0x14b0))
+  entries[command] = 0x13b0
+  struct.pack_into("<196I", data, 0x8b0, *entries)
+  return data
+
+
 class HatProbeTests(unittest.TestCase):
+  def test_command_follows_constructor_and_unsorted_table(self):
+    for command in (0, 0x42, 0xbf, 0xc0, 0xc1):
+      with self.subTest(command=command):
+        data = command_fixture(command)
+        struct.pack_into("<I", data, 0x88, 123)
+        self.assertEqual(probe.Image(data).report()["finder_command"], hex(command))
+
+  def test_command_is_independent_of_radius_roots(self):
+    data = command_fixture()
+    data[0x500] = data[0x560] = 0
+    result = probe.Image(data).report()
+    self.assertFalse(result["six_distinct_targets"])
+    self.assertEqual(result["finder_command"], "0xbf")
+
+  def test_command_requires_matching_constructor_initializer_and_dispatch(self):
+    for pos in (0x6a7+17, 0x6a7+22, 0x6a7+24, 0x710, 0x766, 0x790+15, 0x790+22, 0x7b0+9):
+      with self.subTest(pos=hex(pos)):
+        data = command_fixture()
+        data[pos] ^= 1
+        self.assertIsNone(probe.Image(data).report()["finder_command"])
+
+  def test_ambiguous_dispatch_or_finder_is_inconclusive(self):
+    data = command_fixture()
+    struct.pack_into("<I", data, 0x8b0, 0x13b0)
+    self.assertIsNone(probe.Image(data).report()["finder_command"])
+    data = command_fixture()
+    data[0x810:0x82f] = data[0x790:0x7af]
+    self.assertIsNone(probe.Image(data).report()["finder_command"])
+    data = command_fixture()
+    add_site(data, "finder_vtable", 0x810, 0x2228)
+    self.assertIsNone(probe.Image(data).report()["finder_command"])
+    data = command_fixture()
+    add_site(data, "finder_vtable", 0x6e0, 0x2210)
+    self.assertIsNone(probe.Image(data).report()["finder_command"])
+
+  def test_two_commands_calling_same_constructor_are_inconclusive(self):
+    data = command_fixture()
+    data[0x7d0:0x7d0 + 25] = data[0x7b0:0x7b0 + 25]
+    struct.pack_into("<i", data, 0x7d0 + 9, 0x6a7 - (0x7d0 + 13))
+    struct.pack_into("<I", data, 0x8b0, 0x13d0)
+    self.assertTrue(probe.Image(data).report()["six_distinct_targets"])
+    self.assertIsNone(probe.Image(data).report()["finder_command"])
+
   def test_infers_slot_without_build_id(self):
     for slot in (0x1f0, 0x200):
       data = fixture(slot)
@@ -74,7 +146,7 @@ class HatProbeTests(unittest.TestCase):
   def test_duplicate_site_or_alias_is_inconclusive(self):
     data = fixture()
     add_site(data, "game_data", 0x800, 0x3000)
-    self.assertIsNone(probe.Image(data).candidate("game_data"))
+    self.assertIsNone(probe.Image(data).report()["range_candidates"]["game_data"])
     data = fixture()
     add_site(data, "game_data", 0x500, 0x3008)
     self.assertFalse(probe.Image(data).report()["six_distinct_targets"])
@@ -83,10 +155,10 @@ class HatProbeTests(unittest.TestCase):
     for target in (0x2000, 0x3001, 0x3800):
       data = fixture()
       add_site(data, "game_data", 0x500, target)
-      self.assertIsNone(probe.Image(data).candidate("game_data"))
+      self.assertIsNone(probe.Image(data).report()["range_candidates"]["game_data"])
     data = fixture()
     struct.pack_into("<Q", data, 0xe10, 0x140003000)
-    self.assertIsNone(probe.Image(data).candidate("manager_vtable"))
+    self.assertIsNone(probe.Image(data).report()["range_candidates"]["manager_vtable"])
 
   def test_rejects_truncated_file(self):
     with self.assertRaises(ValueError):

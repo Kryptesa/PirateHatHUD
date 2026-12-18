@@ -14,9 +14,15 @@ Change the packaged version and release notes together at release time.
 - [x] **R1 — Detection experiment.** Infer the saved descriptor slot from
   4090 code. Reject scanning multiple stack slots for a valid descriptor.
   The stale pointer regression produces a unique but incorrect match.
-- [ ] **R1 — Command selection.** Verify the command independently of the
-  EXE fingerprint. Replay unrelated finders and reject ambiguous or missing
-  evidence. Keep detection independent of the radius setting.
+- [x] **R1 — Offline command selection.** Recover the finder command from
+  its constructor and cross-check the factory index. Reproduce BF on 4090
+  with the fingerprint hidden. Reject inconsistent, ambiguous and missing
+  evidence. Test renumbering and unrelated finders without a radius override.
+- [ ] **R1 — Next game update.** Run the unchanged probe on the new EXE
+  and save the results before adjusting any patterns. Verify both command
+  paths against the live descriptor in read-only mode,
+  including a session with the radius override disabled. Keep the existing
+  hat identity checks and verify that unrelated finders stay silent.
 - [x] **R2 — Radius experiment.** Locate two chart roots and four vtables
   offline on 4090. All six candidates match the verified profile.
 - [ ] **R2 — Runtime validation.** Compare candidates with trusted profiles

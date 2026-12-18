@@ -601,6 +601,15 @@ int main() {
   build_4090.put(0x500080, image_base + 0x5F8F120);
   const auto finder = find_range_target(build_4090.location, build_4090.reader());
   CHECK(finder && finder->object == 0x500000 && finder->radius == 15);
+  // A new command must still match exactly. Discovery requires no radius write.
+  auto renumbered = build_4090;
+  renumbered.put(0x50004C, uint8_t{0x42});
+  CHECK(!find_range_target(renumbered.location, renumbered.reader()));
+  renumbered.location.chart.finder_command = 0x42;
+  const auto replay = find_range_target(renumbered.location, renumbered.reader());
+  CHECK(replay && replay->same_object(*finder) && replay->radius == finder->radius);
+  CHECK(renumbered.writes == build_4090.writes);
+
   build_4090.put(0x500000, image_base + 0x5F48930);
   CHECK(!find_range_target(build_4090.location, build_4090.reader()));
 
