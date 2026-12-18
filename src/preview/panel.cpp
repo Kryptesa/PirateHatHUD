@@ -23,6 +23,7 @@ constexpr std::array modes = {"Off", "Normal", "Detailed"};
 constexpr std::array scenes = {"day", "cavern", "studio"};
 constexpr std::array looks = {"classic", "atlas", "lagoon", "relay"};
 constexpr std::array accents = {"gilded", "glass", "compact"};
+constexpr std::array confirmations = {"notice", "inline", "banner", "seal"};
 constexpr std::array tabs = {"indicator-tab", "sound-tab", "radius-tab"};
 constexpr char log_file[] = "build/preview/preview.log";
 
@@ -36,6 +37,7 @@ auto stamps() {
     fs::last_write_time("preview/editor.rml", ec),
     fs::last_write_time("preview/theme.rcss", ec),
     fs::last_write_time("preview/looks.rcss", ec),
+    fs::last_write_time("preview/feedback.rcss", ec),
   };
 }
 
@@ -61,6 +63,11 @@ bool valid(Rml::ElementDocument* doc) {
          "diagnostics",
          "mode",
          "toast",
+         "apply",
+         "receipt",
+         "check-short",
+         "check-long",
+         "replay",
          "reopen",
          "toggle",
          "day",
@@ -73,6 +80,11 @@ bool valid(Rml::ElementDocument* doc) {
          "tabs",
          "looks",
        }) {
+    if (!doc->GetElementById(id)) {
+      return false;
+    }
+  }
+  for (auto id : confirmations) {
     if (!doc->GetElementById(id)) {
       return false;
     }
@@ -170,6 +182,7 @@ bool Panel::reload() {
     document_->Close();
   }
   document_ = candidate;
+  confirmation_.reset();
   for (auto event :
     {Event::Click,
       Event::Change,
@@ -217,6 +230,9 @@ void Panel::tick() {
     get("toast")->SetClass("hidden", true);
     hide_toast_ = 0;
   }
+  if (confirmation_) {
+    animate_confirmation(now);
+  }
   if (resize_pending_ || dimensions_ != context_.GetDimensions()) {
     resize_pending_ = false;
     if (position_) {
@@ -241,6 +257,114 @@ void Panel::notify(const std::string& message) {
   get("toast")->SetInnerRML(message);
   get("toast")->SetClass("hidden", false);
   hide_toast_ = Rml::GetSystemInterface()->GetElapsedTime() + 1.6;
+}
+
+void Panel::end_confirmation() {
+  if (!confirmation_) {
+    return;
+  }
+  confirmation_.reset();
+  get("panel")->RemoveProperty("filter");
+  get("panel")->SetClass("hidden", !open_);
+  get("receipt")->SetClass("hidden", true);
+  auto* apply = get("apply");
+  apply->SetClass("demo-press", false);
+  apply->SetClass("confirmed", false);
+}
+
+void Panel::confirm(bool replay) {
+  end_confirmation();
+  replay_ = replay;
+  open_ = true;
+  sync();
+  for (auto id : confirmations) {
+    get("receipt")->SetClass(id, feedback_ == id);
+    get(id)->SetClass("selected", feedback_ == id);
+  }
+  get("toast")->SetClass("hidden", true);
+  confirmation_ = Rml::GetSystemInterface()->GetElapsedTime() + (replay ? .34 : 0.);
+  context_.RequestNextUpdate(0);
+}
+
+void Panel::animate_confirmation(double now) {
+  const double t = now - *confirmation_;
+  auto* apply = get("apply");
+  auto* panel = get("panel");
+  auto* receipt = get("receipt");
+  const bool button = feedback_ == "inline";
+  const bool banner = feedback_ == "banner";
+  const bool seal = feedback_ == "seal";
+  const auto ease = [](double x) {
+    x = std::clamp(x, 0., 1.);
+    return x * x * (3 - 2 * x);
+  };
+  const auto fade = [](Rml::Element* element, double alpha) {
+    element->SetProperty("filter", "opacity(" + std::to_string(alpha) + ")");
+  };
+  // Replay can start from a closed panel. Allow layout to resolve before
+  // reading the button position, then retain it while the panel is hidden.
+  if (open_) {
+    anchor_ = {
+      apply->GetAbsoluteLeft() + apply->GetOffsetWidth(),
+      apply->GetAbsoluteTop() + apply->GetOffsetHeight() / 2
+    };
+  }
+  apply->SetClass("demo-press", t >= -.11 && t < 0);
+  context_.RequestNextUpdate(0);
+  if (t < 0) {
+    return;
+  }
+  if (button) {
+    apply->SetClass("confirmed", true);
+  }
+  const double close = button ? .68 : 0.;
+  if (t < close + .1) {
+    if (t >= close) {
+      fade(panel, 1 - ease((t - close) / .1));
+    }
+    return;
+  }
+  if (open_) {
+    if (seal) {
+      anchor_.x -= apply->GetOffsetWidth() / 2;
+    }
+    open_ = false;
+    panel->SetClass("hidden", true);
+    get("reopen")->SetClass("hidden", false);
+  }
+  const double elapsed = t - .1;
+  const double hold = seal ? .8 : 1.65;
+  const double end = button ? close + .1 : hold + .4;
+  if (t >= end) {
+    if (replay_ && t < end + .32) {
+      receipt->SetClass("hidden", true);
+      return;
+    }
+    open_ = replay_;
+    end_confirmation();
+    get("reopen")->SetClass("hidden", open_);
+    return;
+  }
+  const auto size = context_.GetDimensions();
+  const float dp = context_.GetDensityIndependentPixelRatio();
+  const float width = dp * (banner ? 366.f : seal ? 66.f : 242.f);
+  const float height = dp * (banner ? 88.f : seal ? 66.f : 58.f);
+  const float x = banner ? (size.x - width) / 2 : anchor_.x - (seal ? width / 2 : width);
+  const float y = banner ? size.y * .065f : anchor_.y - height / 2;
+  const double enter = ease(elapsed / .15);
+  const double exit = ease((elapsed - hold) / .3);
+  pixels(receipt, "left", std::clamp(x, 0.f, std::max(0.f, size.x - width)));
+  pixels(
+    receipt,
+    "top",
+    std::clamp(y + float(6 * dp * (1 - enter - exit)), 0.f, std::max(0.f, size.y - height))
+  );
+  receipt->SetClass("hidden", false);
+  fade(receipt, enter * (1 - exit));
+  if (!banner) {
+    pixels(get("check-short"), "height", float(9 * dp * ease((elapsed - .04) / .09)));
+    pixels(get("check-long"), "width", float(16 * dp * ease((elapsed - .13) / .16)));
+  }
 }
 
 void Panel::scene(const std::string& id) {
@@ -355,6 +479,9 @@ void Panel::style() {
   };
   select(looks, look_);
   select(tabs, tab_);
+  for (auto id : confirmations) {
+    get(id)->SetClass("selected", feedback_ == id);
+  }
   for (auto name : accents) {
     bool active = accents_.contains(name);
     document_->SetClass(name, active);
@@ -368,6 +495,18 @@ void Panel::style() {
 }
 
 void Panel::click(const std::string& id) {
+  if (id == "replay" || std::ranges::find(confirmations, id) != confirmations.end()) {
+    if (id != "replay") {
+      feedback_ = id;
+    }
+    confirm(true);
+    return;
+  }
+  if (confirmation_ && std::ranges::find(scenes, id) != scenes.end()) {
+    scene(id);
+    return;
+  }
+  end_confirmation();
   auto& n = values_.numbers;
   const bool accent = std::ranges::find(accents, id) != accents.end();
   if (accent || std::ranges::find(looks, id) != looks.end()) {
@@ -409,7 +548,8 @@ void Panel::click(const std::string& id) {
     open_ = true;
   } else if (id == "apply") {
     saved_ = values_;
-    notify("Applied to this preview only");
+    confirm(false);
+    return;
   } else if (id == "test") {
     play();
   } else if (id == "copy") {

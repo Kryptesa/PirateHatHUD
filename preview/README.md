@@ -22,6 +22,22 @@ Live reload, the scene picker and alternate layouts are preview-only.
 - Close the window before rebuilding native code. Keep this branch checked out
   while previewing since the executable reads the source files in this checkout.
 
+## Apply feedback demo
+
+Select an option in **Apply feedback** to play the sequence and automatically
+return to the panel. **Replay** repeats it without saving the draft.
+**B · Button** is selected by default. Apply slides up as Applied enters from
+below and a check draws in two strokes. The panel starts fading after 680 ms.
+This option shares its button markup and animation with the in-game editor.
+**A · Toast** shows a glass notice with an animated check at the footer.
+**C · Banner** places a message
+above the scene. **D · Check** draws a check where the button was.
+
+Press **Apply** to save the settings in memory and leave the panel closed
+after the selected confirmation. **Open editor** brings it back. Cancel and
+the close button skip the confirmation. The comparison controls and styles
+in [feedback.rcss](feedback.rcss) are exclusive to the preview.
+
 ## Live design
 
 The preview starts with **Gilded** and **Glass** enabled and **Compact** off.

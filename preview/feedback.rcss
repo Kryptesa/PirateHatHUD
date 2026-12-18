@@ -1,0 +1,68 @@
+/* This comparison tray and its animations only exist in the standalone preview. */
+#feedback {
+  position: absolute; left: 22dp; top: 182dp; width: 290dp;
+  background-color: #101619f5; border: 1px #b39565aa;
+  padding: 9dp 12dp 12dp; color: #ffdfa3; font-family: Georgia; font-size: 17dp;
+}
+.feedback-row { display: flex; align-items: center; column-gap: 8dp; }
+.feedback-row + .feedback-row { margin-top: 8dp; }
+#feedback-gem { width: 8dp; height: 8dp; margin: 0 3dp; transform: rotate(45deg); border: 1px #f6cc85; }
+#feedback button {
+  flex: 1; background-color: #1b2225; height: 33dp; line-height: 31dp;
+  color: #f5eedf; border: 1px #caa86b55; font-family: Hud; font-size: 14dp;
+}
+#feedback button:hover { color: #ffdfa3; background-color: #35332d; border-color: #cca169; }
+#feedback button.selected { background-color: #e7bf80; border-color: #ffdda1; color: #241b10; }
+#feedback #replay {
+  flex: none; width: 62dp; height: 28dp; line-height: 26dp; margin-left: auto;
+  font-size: 13dp; color: #ffdfa3;
+}
+#toast { top: 332dp; }
+
+#receipt, #receipt div, #receipt span { pointer-events: none; }
+#receipt {
+  position: absolute; z-index: 20; display: flex; align-items: center; justify-content: center;
+  font-family: Georgia; color: #ffedc9; font-size: 18dp; white-space: nowrap;
+}
+#receipt.hidden, #receipt.seal span, #receipt.banner #medallion, .flourish { display: none; }
+#receipt.notice {
+  width: 242dp; height: 58dp; border: 1px #edca89cc;
+  background-color: #0c151bea; backdrop-filter: blur(7dp);
+  decorator: linear-gradient(110deg, #ab7f3640, #26323821 42%, #14202a38);
+  box-shadow: #0007 0 4dp 11dp;
+}
+#receipt.notice span { margin-left: 13dp; }
+#medallion { position: relative; width: 36dp; height: 36dp; }
+#gold-edge {
+  position: absolute; left: 5dp; top: 5dp; width: 26dp; height: 26dp;
+  transform: rotate(45deg); border: 1dp #ffd995; background-color: #292720;
+  decorator: linear-gradient(135deg, #be8d492e, #0b1115cc);
+}
+#checkmark {
+  position: absolute; width: 16dp; height: 9dp; left: 10dp; top: 12dp;
+  transform: rotate(-45deg);
+}
+#check-short, #check-long { position: absolute; left: 0; background-color: #ffdc97; }
+#check-short { width: 2dp; height: 9dp; top: 0; }
+#check-long { width: 16dp; height: 2dp; bottom: 0; }
+#receipt.seal { width: 66dp; height: 66dp; }
+.seal #medallion { transform: scale(1.48); }
+.seal #gold-edge { background-color: #101619f5; box-shadow: #0009 0 2dp 6dp; }
+.seal #gold-edge div { margin: 2dp; width: 20dp; height: 20dp; border: 1px #dca95769; }
+#receipt.banner {
+  width: 366dp; height: 88dp; font-size: 25dp; color: #ffe4a8;
+  decorator: radial-gradient(ellipse closest-side, #090e13eb, #090e13ab 60%, transparent);
+}
+.banner .flourish {
+  display: flex; align-items: center; position: absolute;
+  width: 266dp; left: 50dp; height: 8dp; column-gap: 9dp;
+}
+.upper { top: 12dp; }
+.lower { bottom: 12dp; }
+.flourish div { flex: 1; height: 1dp; decorator: linear-gradient(to right, transparent, #ffdb96); }
+.flourish div:last-child { transform: rotate(180deg); }
+.flourish .point {
+  flex: none; width: 6dp; height: 6dp; transform: rotate(45deg);
+  background-color: #ffe1a0; decorator: none;
+}
+#panel #footer #apply.demo-press { transition: none; background-color: #cb9550; }

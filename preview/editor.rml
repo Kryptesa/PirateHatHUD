@@ -3,6 +3,7 @@
   <title>Pirate Hat HUD</title>
   <link type="text/rcss" href="theme.rcss"/>
   <link type="text/rcss" href="looks.rcss"/>
+  <link type="text/rcss" href="feedback.rcss"/>
 </head>
 <body>
   <img id="scene"/>
@@ -24,6 +25,20 @@
     <button id="atlas">A · Atlas</button>
     <button id="lagoon">B · Lagoon</button>
     <button id="relay">C · Relay</button>
+  </div>
+  <div id="feedback">
+    <div class="feedback-row"><div id="feedback-gem"/><span>Apply feedback</span><button id="replay">Replay</button></div>
+    <div class="feedback-row"><button id="notice">A · Toast</button><button id="inline">B · Button</button></div>
+    <div class="feedback-row"><button id="banner">C · Banner</button><button id="seal">D · Check</button></div>
+  </div>
+  <div id="receipt" class="hidden">
+    <div id="medallion">
+      <div id="gold-edge"><div/></div>
+      <div id="checkmark"><div id="check-short"/><div id="check-long"/></div>
+    </div>
+    <span>Settings applied</span>
+    <div class="flourish upper"><div/><div class="point"/><div/></div>
+    <div class="flourish lower"><div/><div class="point"/><div/></div>
   </div>
   <div id="panel">
     <div class="corner nw"><div/></div><div class="corner ne"><div/></div>
@@ -102,7 +117,16 @@
           <div class="buttons"><button id="copy">Copy log</button><button id="folder">Open folder</button></div>
         </div>
       </div>
-      <div id="footer" class="buttons"><button id="reset">Reset</button><button id="cancel">Cancel</button><button id="apply">Apply</button></div>
+      <div id="footer" class="buttons">
+        <button id="reset">Reset</button><button id="cancel">Cancel</button>
+        <button id="apply">
+          <div id="apply-before">Apply</div>
+          <div id="apply-after">
+            <div id="applied-tick"><div id="tick-down"/><div id="tick-up"/></div>
+            <span id="applied-label">Applied</span>
+          </div>
+        </button>
+      </div>
     </div>
   </div>
   <div id="toast"/>

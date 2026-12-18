@@ -27,7 +27,7 @@ public:
   void ProcessEvent(Rml::Event& event) override;
 
 private:
-  using Stamp = std::array<std::filesystem::file_time_type, 3>;
+  using Stamp = std::array<std::filesystem::file_time_type, 4>;
   Rml::Context& context_;
   Rml::ElementDocument* document_ = nullptr;
   Settings values_, saved_;
@@ -44,6 +44,10 @@ private:
   bool resize_pending_ = false;
   double next_check_ = 0;
   double hide_toast_ = 0;
+  std::string feedback_ = "inline";
+  std::optional<double> confirmation_;
+  bool replay_ = false;
+  Rml::Vector2f anchor_{};
   Rml::Vector2i dimensions_{};
   Rml::Vector2i grab_{};
   std::optional<Rml::Vector2i> position_;
@@ -57,6 +61,9 @@ private:
   void click(const std::string& id);
   void drag(Rml::Event& event, const std::string& id);
   void notify(const std::string& message);
+  void confirm(bool replay);
+  void animate_confirmation(double now);
+  void end_confirmation();
   void play();
 };
 } // namespace phi::preview

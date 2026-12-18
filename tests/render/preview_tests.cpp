@@ -106,9 +106,80 @@ int test(Clock& clock) {
   CHECK(input("volume")->GetValue() == "100");
   click("x-plus");
   CHECK(input("x")->GetValue() == "351");
+  CHECK(get("inline")->IsClassSet("selected"));
+  const auto button_width = get("apply")->GetOffsetWidth();
+  const auto button_left = get("apply")->GetAbsoluteLeft();
+  const auto confirmation_centered = [&] {
+    auto* button = get("apply");
+    auto* label = get("applied-label");
+    const auto left = get("applied-tick")->GetAbsoluteLeft();
+    const auto right = label->GetAbsoluteLeft() + label->GetOffsetWidth();
+    const auto center = button->GetAbsoluteLeft() + button->GetOffsetWidth() / 2.f;
+    return std::abs((left + right) / 2.f - center) <= .5f;
+  };
   click("apply");
+  CHECK(get("apply")->IsClassSet("confirmed"));
+  CHECK(get("applied-tick")->GetParentNode() == get("apply-after"));
+  CHECK(get("applied-label")->GetParentNode() == get("apply-after"));
+  CHECK(get("apply-before")->GetProperty<float>("opacity") == 1.f);
+  CHECK(get("apply-after")->GetProperty<float>("opacity") == 0.f);
+  CHECK(get("tick-up")->GetOffsetWidth() == 0);
+  // Advance the animation across actual frame boundaries, including its first update.
+  for (int i = 0; i < 6; ++i) {
+    frame();
+  }
+  CHECK(get("tick-down")->GetOffsetHeight() > 0 && get("tick-down")->GetOffsetHeight() < 8);
+  CHECK(get("tick-up")->GetOffsetWidth() == 0);
+  frame(.1);
+  CHECK(get("tick-up")->GetOffsetWidth() > 0 && get("tick-up")->GetOffsetWidth() < 14);
+  CHECK(confirmation_centered());
+  frame(.19);
+  CHECK(get("apply-before")->GetProperty<float>("opacity") == 0.f);
+  CHECK(get("apply-after")->GetProperty<float>("opacity") == 1.f);
+  CHECK(get("tick-up")->GetOffsetWidth() == 14);
+  CHECK(confirmation_centered());
+  CHECK(
+    get("apply")->GetOffsetWidth() == button_width && get("apply")->GetAbsoluteLeft() == button_left
+  );
+  frame(.4);
+  CHECK(get("panel")->IsClassSet("hidden"));
+  click("reopen");
+  click("notice");
+  frame(.34);
+  frame(.22);
+  CHECK(get("panel")->IsClassSet("hidden"));
+  CHECK(!get("receipt")->IsClassSet("hidden") && get("receipt")->IsClassSet("notice"));
+  CHECK(get("check-short")->GetOffsetHeight() > 0);
+  frame(.3);
+  CHECK(get("check-long")->GetOffsetWidth() == 16);
+  frame(2.5);
+  CHECK(get("receipt")->IsClassSet("hidden") && !get("panel")->IsClassSet("hidden"));
   click("x-minus");
+  click("inline");
+  frame(.46);
+  CHECK(get("apply")->IsClassSet("confirmed") && get("applied-tick"));
+  CHECK(get("applied-tick")->GetAbsoluteLeft() > get("apply")->GetAbsoluteLeft());
+  frame(.7);
+  CHECK(get("panel")->IsClassSet("hidden"));
+  frame(.4);
+  CHECK(!get("panel")->IsClassSet("hidden") && !get("apply")->IsClassSet("confirmed"));
+  click("banner");
+  frame(.62);
+  CHECK(get("receipt")->IsClassSet("banner") && !get("receipt")->IsClassSet("hidden"));
+  CHECK(
+    std::abs(get("receipt")->GetAbsoluteLeft() + get("receipt")->GetOffsetWidth() / 2 - 800) < 1
+  );
+  click("seal");
+  frame(.7);
+  CHECK(get("receipt")->IsClassSet("seal") && !get("receipt")->IsClassSet("hidden"));
+  click("replay");
+  frame(.8);
+  CHECK(get("receipt")->IsClassSet("seal") && !get("receipt")->IsClassSet("hidden"));
+  frame(2.);
+  CHECK(!get("panel")->IsClassSet("hidden"));
+  CHECK(input("x")->GetValue() == "350");
   click("cancel");
+  CHECK(get("receipt")->IsClassSet("hidden"));
   CHECK(get("panel")->IsClassSet("hidden"));
   click("reopen");
   CHECK(!get("panel")->IsClassSet("hidden"));
@@ -146,6 +217,11 @@ int test(Clock& clock) {
   click("compact");
   CHECK(equal_actions());
   CHECK(std::abs(footer_gap()) < 1.f);
+  click("inline");
+  frame(.35);
+  frame(.38);
+  CHECK(confirmation_centered());
+  frame(1.);
   ui->SetDensityIndependentPixelRatio(1.f);
   ui->SetDimensions({1280, 720});
   frame();
@@ -273,7 +349,7 @@ int test(Clock& clock) {
 
 int main(int argc, char** argv) {
   CHECK(argc == 2);
-  for (auto file : {"theme.rcss", "looks.rcss", "editor.rml"}) {
+  for (auto file : {"theme.rcss", "looks.rcss", "feedback.rcss", "editor.rml"}) {
     fs::copy_file(
       fs::path(argv[1]) / file,
       fs::path("preview") / file,
