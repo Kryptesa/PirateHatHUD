@@ -190,6 +190,7 @@ struct RmlEditor::Impl final : Rml::SystemInterface, Rml::EventListener {
     }
     for (auto id :
       {"panel",
+        "apply",
         "header",
         "scroll",
         "details",
@@ -548,6 +549,26 @@ bool RmlEditor::draw(
   }
   action = ui.action;
   return true;
+}
+
+bool RmlEditor::draw_apply(const EditorTarget& target, bool confirmed) noexcept {
+  if (!impl_ || impl_->failed) {
+    return false;
+  }
+  auto& ui = *impl_;
+  try {
+    if (!confirmed) {
+      return ui.backend.replay(target);
+    }
+    // No input, draft updates or preview overrides after a successful Apply.
+    ui.get("toast")->SetClass("hidden", true);
+    ui.get("apply")->SetClass("confirmed", true);
+    ui.context->Update();
+    ui.backend.begin();
+    return ui.context->Render() && ui.backend.upload(target, ui.bounds());
+  } catch (...) {
+    return false;
+  }
 }
 
 bool RmlEditor::record(

@@ -16,6 +16,7 @@ struct EditorValues {
 };
 
 enum class EditorAction { none, apply, cancel, test_sound, copy_log, open_folder };
+enum class EditorResult { discarded, applied };
 enum class EditorMessage { save_failed, logging_failed, copied, copy_failed, folder_failed, muted };
 
 // Owned and pumped exclusively by the application thread.
@@ -27,7 +28,7 @@ public:
   Editor& operator=(const Editor&) = delete;
   bool available() const noexcept;
   bool show(const EditorValues& initial);
-  void close() noexcept;
+  void close(EditorResult result = EditorResult::discarded) noexcept;
   bool active() const noexcept;
   EditorAction poll();
   const EditorValues& values() const;

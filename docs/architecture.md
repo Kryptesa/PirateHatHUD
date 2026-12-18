@@ -213,7 +213,10 @@ library API:
 - `editor` and `editor_frame` exchange value snapshots and actions between the
   application and renderer. A session generation rejects stale edits. A pending
   action retains its draft until the application consumes it. Apply and Cancel
-  stop interaction on release, independently of the visual fade. A failed save
+  stop interaction on release, independently of the visual fade. While Apply
+  is pending, the renderer replays the pressed panel. After a successful save
+  and any logging change, the application releases input immediately. RmlUi
+  shows a read-only Applied confirmation for 680 ms before fading. A failed save
   or logging change restores the same draft with feedback. Window calls,
   UI drawing and application work run outside the exchange lock. A renderer
   fault, shutdown or two seconds without a successful submission ends editing.

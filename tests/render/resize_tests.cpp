@@ -94,6 +94,7 @@ struct QueueGate {
 
 struct Sample {
   int button, icon;
+  int left, right;
 };
 
 int check_panel_pixels(
@@ -191,6 +192,16 @@ int check_panel_pixels(
   if (sample) {
     sample->button = rgba[600 * layout.Footprint.RowPitch + 1130 * 4];
     sample->icon = rgba[382 * layout.Footprint.RowPitch + 378 * 4];
+    sample->left = 1226;
+    sample->right = 0;
+    for (int y = 597; y < 619; ++y) {
+      for (int x = 1124; x < 1222; ++x) {
+        if (rgba[y * layout.Footprint.RowPitch + x * 4] < 150) {
+          sample->left = std::min(sample->left, x);
+          sample->right = std::max(sample->right, x);
+        }
+      }
+    }
     readback->Unmap(0, nullptr);
     return 0;
   }
@@ -475,14 +486,24 @@ int main() {
   CHECK(click(1173, 607));
   CHECK(editor.poll() == EditorAction::apply && editor.values().preview.scale == 1.75f);
   CHECK(!logged("using ImGui editor"));
-  editor.close();
+  editor.close(EditorResult::applied);
   CHECK(!editor_input::focused());
   Sample pixels{};
   const auto sample = [&](float seconds) {
     editor_input::frame_seconds = seconds;
     return draw() && check_panel_pixels(device.Get(), queue.Get(), swap.Get(), &pixels) == 0;
   };
+  // The real RmlUi clock advances independently of the simulated ImGui frames.
+  CHECK(sample(0.016f));
+  CHECK(!editor.active() && !io.MouseDrawCursor && pixels.button > 180);
+  CHECK(draw());
+  Sleep(300);
+  CHECK(sample(0.016f));
+  CHECK(pixels.button > 235 && pixels.right - pixels.left >= 65);
+  CHECK(std::abs(pixels.left + pixels.right - 2 * 1173) <= 3);
+  Sleep(400);
   CHECK(sample(0.25f));
+  CHECK(pixels.button == 0);
   CHECK(editor.show(initial));
   io.AddMousePosEvent(630, 210);
   CHECK(sample(0.075f));

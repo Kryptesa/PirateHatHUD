@@ -17,7 +17,8 @@ struct Channel {
   ULONGLONG presented{};
   unsigned generation{};
   bool open{};
-  bool closing{};
+  EditorAction closing{};
+  ULONGLONG applied_until{};
   EditorValues draft;
   EditorAction action{};
   std::optional<EditorMessage> message;
@@ -69,7 +70,8 @@ bool Editor::show(const EditorValues& initial) {
       state.draft = snapshot_ = initial;
       state.action = EditorAction::none;
       state.message.reset();
-      state.closing = false;
+      state.closing = EditorAction::none;
+      state.applied_until = 0;
       state.open = active_ = true;
       return true;
     }
@@ -78,13 +80,17 @@ bool Editor::show(const EditorValues& initial) {
   return false;
 }
 
-void Editor::close() noexcept {
+void Editor::close(EditorResult result) noexcept {
   if (!active_) {
     return;
   }
   auto& state = channel();
   {
     const std::lock_guard lock(state.mutex);
+    if (state.open && state.closing == EditorAction::apply && result == EditorResult::applied) {
+      // Only the visual confirmation outlives the input session.
+      state.applied_until = GetTickCount64() + 680;
+    }
     state.open = active_ = false;
   }
   editor_input::stop();
@@ -119,7 +125,7 @@ void Editor::feedback(EditorMessage message) {
   const std::lock_guard lock(state.mutex);
   if (active_ && state.open) {
     state.message = message;
-    state.closing = false;
+    state.closing = EditorAction::none;
   }
 }
 
@@ -136,6 +142,7 @@ void detach_editor(HWND window) noexcept {
   if (window && state.window == window) {
     state.window = nullptr;
     state.open = false;
+    state.applied_until = 0;
     ++state.generation;
   }
 }
@@ -153,11 +160,16 @@ bool draw_editor(
   static unsigned generation{};
   auto& state = channel();
   std::optional<EditorMessage> message;
+  bool applying, confirmed;
   {
     const std::lock_guard lock(state.mutex);
-    if (!state.open || state.window != window || state.closing) {
+    confirmed = state.applied_until && GetTickCount64() < state.applied_until;
+    if (
+      state.window != window || (!state.open && !confirmed) || state.closing == EditorAction::cancel
+    ) {
       return false;
     }
+    applying = state.closing == EditorAction::apply;
     if (generation != state.generation) {
       panel = EditorPanel{};
       panel.values = state.draft;
@@ -166,6 +178,10 @@ bool draw_editor(
     message = std::exchange(state.message, std::nullopt);
   }
 
+  if (applying) {
+    use_rml = editor.draw_apply(target, confirmed);
+    return false;
+  }
   if (message) {
     panel.feedback(*message);
   }
@@ -174,8 +190,8 @@ bool draw_editor(
   if (!use_rml) {
     action = panel.draw();
   }
-  // Hide on the release frame. The application still owns saving, input cleanup
-  // and error feedback, which can restore the same draft after a failed Apply.
+  // Stop interaction on release. Keep the pressed button until the owner
+  // confirms the save or returns the same draft with an error.
   const bool closing = use_rml && (action == EditorAction::cancel || action == EditorAction::apply);
   {
     const std::lock_guard lock(state.mutex);
@@ -183,11 +199,13 @@ bool draw_editor(
       // Preserve the exact draft that produced an action until the owner consumes it.
       state.draft = panel.values;
       state.action = action;
-      state.closing = closing;
+      if (closing) {
+        state.closing = action;
+      }
     }
   }
   if (closing) {
-    use_rml = false;
+    use_rml = action == EditorAction::apply && editor.draw_apply(target, false);
     return false;
   }
   const auto& preview = panel.values.preview;

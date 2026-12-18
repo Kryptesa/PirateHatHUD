@@ -312,10 +312,10 @@ private:
     log(LogLevel::debug, "Settings editor opened");
   }
 
-  void close_editor() noexcept {
+  void close_editor(render::EditorResult result = render::EditorResult::discarded) noexcept {
     if (editor_.active()) {
       stop_sound();
-      editor_.close();
+      editor_.close(result);
     }
   }
 
@@ -351,7 +351,7 @@ private:
       level = draft.level;
     }
     log(LogLevel::info, "Settings applied from editor");
-    close_editor();
+    close_editor(render::EditorResult::applied);
     return true;
   }
 

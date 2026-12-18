@@ -79,6 +79,7 @@ struct Scenario {
   void (*edit_draft)(EditorValues&) = nullptr;
   unsigned action_count = 0;
   bool save_ok = true;
+  bool log_change_ok = true;
   std::wstring save_path;
   phi::EditorConfig baseline{};
   phi::EditorConfig saved{};
@@ -345,7 +346,7 @@ bool open_log(const std::wstring&, const LogConfig&) {
 bool set_log_level(LogLevel level) {
   step("set_log_level");
   scenario.changed_levels.push_back(level);
-  return true;
+  return scenario.log_change_ok;
 }
 
 bool copy_current_log() {
@@ -488,8 +489,11 @@ bool Editor::show(const EditorValues& initial) {
   return true;
 }
 
-void Editor::close() noexcept {
+void Editor::close(EditorResult result) noexcept {
   if (scenario.editor_open) {
+    if (result == EditorResult::applied) {
+      scenario.calls.emplace_back("editor_applied");
+    }
     scenario.calls.emplace_back("editor_close");
     scenario.editor_open = false;
   }
@@ -819,6 +823,7 @@ int main() {
     CHECK(scenario.hud_publications == HudPublications({{0, false}}));
     CHECK(scenario.hud == phi::HudState{});
     CHECK(!has("save_editor") && !has("set_log_level") && !has("sound_play"));
+    CHECK(!has("editor_applied"));
     CHECK(!scenario.editor_open && before("editor_close", "overlay_stop"));
   }
 
@@ -839,7 +844,8 @@ int main() {
   CHECK(scenario.saved.settings.treasure_radius == 45);
   CHECK(scenario.saved.level == phi::LogLevel::debug);
   CHECK(scenario.changed_levels == std::vector<phi::LogLevel>{phi::LogLevel::debug});
-  CHECK(before("save_editor", "editor_close") && !scenario.editor_open);
+  CHECK(before("save_editor", "set_log_level") && before("set_log_level", "editor_applied"));
+  CHECK(before("editor_applied", "editor_close") && !scenario.editor_open);
   CHECK(!scenario.applied_radii.empty() && scenario.applied_radii.back() == 45);
   CHECK(!scenario.hud.visible);
 
@@ -853,6 +859,7 @@ int main() {
   CHECK(before("save_editor", "editor_feedback") && before("editor_feedback", "editor_close"));
   CHECK(scenario.saved.settings.x == 510 && scenario.saved.settings.treasure_radius == 45);
   CHECK(!has("set_log_level") && !scenario.editor_open);
+  CHECK(!has("editor_applied"));
   CHECK(scenario.applied_radii == std::vector<float>(6, 20));
   CHECK(scenario.hud == phi::HudState{});
 
@@ -877,6 +884,14 @@ int main() {
   CHECK(scenario.baseline.settings.x == 350 && scenario.saved.settings.x == 510);
   CHECK(std::ranges::count(scenario.calls, "editor_close") == 2);
 
+  // The INI can be saved even if the logger rejects a new level.
+  open_editor();
+  scenario.log_change_ok = false;
+  scenario.editor_actions = {EditorAction::apply, EditorAction::cancel};
+  CHECK(run() == AppExitDisposition::retain_module);
+  CHECK(before("set_log_level", "editor_feedback") && !has("editor_applied"));
+  CHECK(before("editor_feedback", "editor_close"));
+
   // A mute committed on the detection tick is effective before sound dispatch.
   open_editor();
   scenario.edit_draft = [](EditorValues& draft) { draft.volume = 0; };
@@ -884,6 +899,7 @@ int main() {
   scenario.editor_actions = {EditorAction::apply};
   CHECK(run() == AppExitDisposition::retain_module);
   CHECK(!has("sound_play") && scenario.saved.settings.sound_volume_percent == 0);
+  CHECK(has("editor_applied") && !has("set_log_level"));
 
   // Detections during preview must not replay when the editor closes.
   open_editor();
