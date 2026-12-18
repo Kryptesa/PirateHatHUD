@@ -1,0 +1,155 @@
+"""Read-only, offline hypotheses for the Pirate King Hat. Never loads or runs the EXE."""
+
+import argparse
+import json
+import mmap
+import re
+import struct
+from pathlib import Path
+
+
+# Each pair brackets one signed, RIP-relative displacement. Independent sites
+# from Steam 4090. A match is a research candidate, never authority to write.
+SITES = {
+    "game_data": ("48 89 43 38 c6 43 40 00 48 89 1d",
+                  "48 3b 9f 08 01 00 00 74 ?? 48 8d 8f 08 01 00 00"),
+    "gimmick_info": ("0f b7 97 ?? ?? ?? ?? 48 8b 0d",
+                     "e8 ?? ?? ?? ?? 48 8b 0d ?? ?? ?? ?? 48 85 c0 48 0f 45 c8 e8 ?? ?? ?? ?? 39 58 08"),
+    "manager_vtable": ("48 8d 05",
+                       "48 89 01 48 81 c1 c8 00 00 00 e8 ?? ?? ?? ?? 90 48 8d 8f a0 00 00 00 ff 41 0c"),
+    "loader_vtable": ("4c 89 63 20 48 c7 43 28 00 00 00 00 48 8d 05",
+                      "48 89 03 eb ?? 49 8b dc 48 8b 4f 38 48 3b d9"),
+    "chart_vtable": ("48 8d 05", "48 89 01 48 8b b9 a0 00 00 00 bd 0e 02 00 00 48 85 ff"),
+    "finder_vtable": ("c6 43 4e 02 48 8d 05",
+                      "48 89 03 33 c0 48 89 43 60 48 89 43 68 48 89 43 70 89 43 78 88 43 7c"),
+}
+EXECUTE = 0x20000000
+WRITE = 0x80000000
+PAIR = re.compile(rb"\xff\x46\x08.{41}\x83\x6e\x08\x01", re.DOTALL)
+
+
+def pattern(text):
+  return b"".join(b"." if x == "??" else re.escape(bytes.fromhex(x)) for x in text.split())
+
+
+def saved_slot(code, enter):
+  # RAX = entry RSP. The function homes R8 at [RAX+disp8] before setting
+  # RBP = RAX + disp32. Require the exact known register saves and two reloads.
+  prologue = bytes.fromhex("48 8b c4 48 89 58 10 4c 89 40")
+  saves = bytes.fromhex("48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 8d a8")
+  if len(code) < 33 or not code.startswith(prologue) or code[11:29] != saves:
+    return None
+  home = struct.unpack_from("<b", code, 10)[0]
+  frame = struct.unpack_from("<i", code, 29)[0]
+  slot = home - frame
+  if home != 0x18 or not 0 < slot < 0x1000 or slot % 8:
+    return None
+  reload_rbx = b"\x48\x8b\x9d" + struct.pack("<i", slot)
+  if reload_rbx in code[33:enter] and reload_rbx in code[enter + 48:]:
+    return slot
+  return None
+
+
+class Image:
+  def __init__(self, data):
+    self.data = data
+    pe, = struct.unpack_from("<I", data, 60)
+    magic, machine, count, size = struct.unpack_from("<4sHH12xH", data, pe)
+    opt = pe + 24
+    if (data[:2] != b"MZ" or magic != b"PE\0\0" or machine != 0x8664 or not 1 <= count <= 96
+        or size < 144 or data[opt:opt+2] != b"\x0b\x02"):
+      raise ValueError("Expected an AMD64 PE32+ executable")
+    self.base, = struct.unpack_from("<Q", data, opt + 24)
+    self.exceptions = struct.unpack_from("<II", data, opt + 136)
+    self.sections = []
+    for i in range(count):
+      span, rva, raw_size, start, flags = struct.unpack_from(
+          "<IIII12xI", data, opt + size + 40 * i + 8)
+      if start + raw_size > len(data):
+        raise ValueError("Truncated section")
+      self.sections.append((rva, span, start, min(raw_size, span), flags))
+
+  def locate(self, rva, length, *, virtual=False):
+    sections = [(start + rva - base, flags) for base, span, start, size, flags in self.sections
+                if base <= rva and rva + length <= base + (span if virtual else size)]
+    return sections[0] if len(sections) == 1 else (None, 0)
+
+  def matches(self, regex):
+    for base, _, start, size, flags in self.sections:
+      if flags & EXECUTE:
+        # Count overlapping sites too. A second hit invalidates uniqueness.
+        pos = start
+        while match := regex.search(self.data, pos, start + size):
+          yield base + match.start() - start, match
+          pos = match.start() + 1
+
+  def slot(self, enter):
+    rva, size = self.exceptions
+    offset, _ = self.locate(rva, size)
+    if offset is None or size % 12:
+      return None
+    function = None
+    for pos in range(offset, offset + size, 12):
+      begin, end = struct.unpack_from("<II", self.data, pos)
+      if begin <= enter < end:
+        if function is not None or enter + 48 > end:
+          return None
+        function = begin, end
+    if function is None:
+      return None
+    begin, end = function
+    offset, flags = self.locate(begin, end - begin)
+    if not flags & EXECUTE or end - begin > 65536:
+      return None
+    return saved_slot(self.data[offset:offset + end - begin], enter - begin)
+
+  def plausible(self, rva, vtable):
+    pos, flags = self.locate(rva, 8, virtual=not vtable)
+    if pos is None or rva % 8 or flags & EXECUTE:
+      return False
+    if not vtable:
+      return bool(flags & WRITE)
+    entry, = struct.unpack_from("<Q", self.data, pos)
+    return not flags & WRITE and bool(self.locate(entry - self.base, 1)[1] & EXECUTE)
+
+  def candidate(self, site):
+    left, right = SITES[site]
+    regex = re.compile(pattern(left) + b"(.{4})" + pattern(right), re.DOTALL)
+    hits = self.matches(regex)
+    first = next(hits, None)
+    if first is None or next(hits, None) is not None:
+      return None
+    start, match = first
+    delta, = struct.unpack("<i", match[1])
+    target = start + match.end(1) - match.start() + delta
+    return target if self.plausible(target, site.endswith("_vtable")) else None
+
+  def report(self):
+    pairs = self.matches(PAIR)
+    first = next(pairs, None)
+    unique = first is not None and next(pairs, None) is None
+    slot = self.slot(first[0]) if unique else None
+    targets = {name: self.candidate(name) for name in SITES}
+    return {
+        "pair": hex(first[0]) if unique else None,
+        "saved_slot": hex(slot) if slot else None,
+        "range_candidates": {k: hex(v) if v else None for k, v in targets.items()},
+        "six_distinct_targets": None not in targets.values() and len(set(targets.values())) == 6,
+    }
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("exe", type=Path)
+  args = parser.parse_args()
+  try:
+    with args.exe.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+      report = Image(data).report()
+  except (OSError, ValueError, struct.error) as error:
+    parser.error(str(error))
+  print(json.dumps(report, indent=2))
+  return 0 if report["saved_slot"] and report["six_distinct_targets"] else 1
+
+
+if __name__ == "__main__":
+  raise SystemExit(main())

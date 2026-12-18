@@ -17,6 +17,22 @@ Run these tools from your checkout during game research.
   `research/game-update/<version>/` for updates. The entire `research/` directory
   is ignored by Git.
 
+## Offline hat compatibility probe
+
+Run this before changing any patterns for a game update. Python reads the
+file without executing it. No game session or third-party packages are needed.
+
+```powershell
+python tools/game-research/probe-hat.py "C:\path\to\CrimsonDesert.exe"
+```
+
+The JSON reports relative addresses and the candidate descriptor slot.
+Exit code 0 means the probe found a slot and six distinct range candidates.
+Code 1 means incomplete or ambiguous evidence. Code 2 indicates a file,
+format or argument error. Compare with a separately verified profile.
+The probe cannot certify the finder command, live chart or safety of writes.
+See the [first experiment](../../docs/hat-update-research.md).
+
 ## Collecting baseline data
 
 Attach CE to the actual `CrimsonDesert.exe`, load a save and enter gameplay.

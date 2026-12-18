@@ -63,8 +63,18 @@ int main() {
 
     // A non-hat finder shares both event hashes and the equip condition, but
     // uses drop condition 2. It must not become the source of icon/sound events.
+    const auto stale_hat = descriptor;
+    const auto stale_address = reinterpret_cast<std::uintptr_t>(stale_hat.data());
     descriptor[0x7C] = 2;
     CHECK(!detail::is_hat_treasure_source(frame_address, layout));
+
+    // The alternate slot can retain a valid hat while the active finder is unrelated.
+    // A unique match across both slots would still give a false positive.
+    const detail::TreasureDescriptorLayout stale_layout{other_stack.stack_offset, layout.command};
+    std::memcpy(frame.data() + stale_layout.stack_offset, &stale_address, sizeof(stale_address));
+    CHECK(detail::is_hat_treasure_source(frame_address, stale_layout));
+    CHECK(!detail::is_hat_treasure_source(frame_address, layout));
+    std::memset(frame.data() + stale_layout.stack_offset, 0, sizeof(stale_address));
     descriptor[0x7C] = 1;
     for (const auto field : {0x40u, 0x4Cu, 0x4Eu, 0x58u, 0x74u, 0x78u}) {
       descriptor[field] ^= 1;

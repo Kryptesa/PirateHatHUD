@@ -1,9 +1,45 @@
 # PirateHatHUD roadmap
 
+## 2.0.0 — In-game editor and resilience to game updates
+
+Target a single upgrade from 1.2.12 with the Gilded + Glass RmlUi editor,
+live settings and P3b. Keep existing INI keys, defaults and user overrides.
+Change the packaged version and release notes together at release time.
+
+### Game update research
+
+- [x] **R0 — Baseline.** [Mask the EXE fingerprint](docs/hat-update-research.md).
+  The 4090 instruction pair survived. The chart lookup failed and the default
+  descriptor layout missed five of six replay fixtures.
+- [x] **R1 — Detection experiment.** Infer the saved descriptor slot from
+  4090 code. Reject scanning multiple stack slots for a valid descriptor.
+  The stale pointer regression produces a unique but incorrect match.
+- [ ] **R1 — Command selection.** Verify the command independently of the
+  EXE fingerprint. Replay unrelated finders and reject ambiguous or missing
+  evidence. Keep detection independent of the radius setting.
+- [x] **R2 — Radius experiment.** Locate two chart roots and four vtables
+  offline on 4090. All six candidates match the verified profile.
+- [ ] **R2 — Runtime validation.** Compare candidates with trusted profiles
+  in read-only mode. Check manager index, shared loader, finder command,
+  treasure kinds, duplicate matches and stale ownership before enabling writes.
+- [ ] **R3 — Compare builds.** Withhold each build in turn, including at least
+  two real recent EXEs. Verify the proposed selection against known results.
+  Keep a fingerprint-specific path wherever the evidence is insufficient.
+- [ ] **R4 — Validate in game.** Exercise equipping and removing the hat,
+  competing finders, loading, normal alerts and the existing radius override.
+  Check restoration, other mods' edits, P3b CPU and input latency. Report
+  compatibility separately for detection and radius in diagnostics.
+
+Keep the existing capture-only hooks and observer boundaries. Do discovery
+outside the polling loop. A failed radius lookup must leave the game value
+untouched and must not suppress a valid treasure event. Require the existing
+identity checks, two coherent samples and guarded writes for any supported
+radius path. Research alone does not enable writes on unknown builds.
+
 ## Observer CPU and input latency — P3b validated in gameplay
 
-Keep P3b for 1.3.0. The worker used 1.81% of one logical processor during
-focused gameplay, below the 5% target. Next, complete [release validation](#130-validation)
+Keep P3b for 2.0.0. The worker used 1.81% of one logical processor during
+focused gameplay, below the 5% target. Next, complete [release validation](#200-validation)
 and the compatibility checks below. See the [observer audit](docs/observer-audit.md)
 for measurements, experimental schedules and rollback criteria.
 
@@ -50,9 +86,8 @@ for measurements, experimental schedules and rollback criteria.
 - [x] Load PirateHatHUD before Crimson Mod Menu and CrimsonRoute. Stop the HUD
   in game and verify that the worker exits, F9 stops opening the editor and a
   new route appears on both maps. The DLL stays mapped for hook safety.
-- [ ] Check manual resize and game shutdown with CrimsonRoute. Repeat the
-  WaypointRoute comparison when its standalone build can draw a route on the
-  tested game.
+- [ ] Repeat the WaypointRoute comparison when it can draw a route on its own.
+  Manual resize and game exit with CrimsonRoute are optional follow-ups.
 
 ### Deferred experiments
 
@@ -63,7 +98,7 @@ for measurements, experimental schedules and rollback criteria.
 - **P4.** Keep existing hooks. Revisit a minimap event source only if needed
   and only with coverage for ancestor visibility changes and UI replacement.
 
-## 1.3.0 — Refactoring, fixes and live configuration
+## 2.0.0 — Refactoring, fixes and live configuration
 
 Ship the refactoring, live INI updates and in-game editor together in one update
 from 1.2.12. Keep each stage in focused commits with regression tests.
@@ -109,7 +144,7 @@ from 1.2.12. Keep each stage in focused commits with regression tests.
   menu visibility and minimap visibility.
 - [x] Verify that editing the INI preserves the current F9 toggle state.
 
-| INI setting | 1.2.10 | 1.3.0 target |
+| INI setting | 1.2.12 | 2.0.0 target |
 | --- | --- | --- |
 | `indicator.enabled` | Startup, then F9 | Startup, then F9 |
 | `indicator.show_icon` | Startup | Startup |
@@ -193,11 +228,11 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 - [x] Share the preview panel and styles. Keep the existing DX12 queue, input
   session, HUD icon and ImGui fallback. Embed the document and UI dependencies.
 - [x] Exercise WARP resize, fenced submissions, panel readback and editing.
-- [ ] Complete the remaining route checks above, including normal treasure alerts
-  and editor input with a working WaypointRoute baseline. Check ReShade and
-  frame generation with the same settings as the baseline.
+- [ ] Check ReShade and frame generation with the same settings as the baseline.
+  Revisit normal treasure alerts and editor input when WaypointRoute has a
+  working baseline.
 
-## 1.3.0 validation
+## 2.0.0 validation
 
 - [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
 - [x] Build Release, check formatting and architecture and run all 34 tests after stages 6–8.
