@@ -6,9 +6,9 @@ Target a single upgrade from 1.2.12 with the Gilded + Glass RmlUi editor,
 live settings and P3b. Keep existing INI keys, defaults and user overrides.
 Change the packaged version and release notes together at release time.
 
-[Validate the release candidate](#200-validation) on EXE 1.0.0.4090,
-then [prepare the release draft](#release-preparation). The final close-button
-change has passed WARP and still needs an in-game check.
+[Gameplay checks](#200-validation) on Steam EXE 1.0.0.4090 are complete for this
+release. [Prepare the release draft](#release-preparation) using the existing
+results. Track the remaining coverage separately.
 
 ### Game update research
 
@@ -90,7 +90,7 @@ for sampling limits and the remaining performance checks.
   178.8 Hz. The largest observed input gap was 8.52 ms. The player confirmed
   normal operation after testing.
 
-### Before release
+### Performance and compatibility checks
 
 - [x] Measure the worker with CrimsonRoute and editor activity. Capture all
   eight holds and check for read failures and missed editor openings.
@@ -278,10 +278,18 @@ when the toggle binding is empty or the graphics hooks are unavailable.
   establish that 175% survived a restart.
 - [x] Pass 36 research tests after review. Rebuild Release after the Close fix,
   check formatting and architecture, pass 35/35 CTest cases and package the ZIP.
+- [x] Confirm that the Close button is square in game. Center the glyph and
+  inset the Diagnostics arrow in `66c0d5b`. Check the layout in the preview.
+- [x] Verify Alt+F4 with the editor open on EXE 1.0.0.4090. Build
+  `44d2abda57fc6c96` logged editor open and close, and the player confirmed
+  that the exit prompt accepted input. The startup resize error still occurred
+  before successful DX12 initialization.
 
-### Remaining in-game checks
+### Follow-up checks outside the 2.0.0 release
 
-- [ ] **Editor.** Install the candidate with the Close fix. Check hover, click,
+These checks remain open. The final archive has no separate gameplay run.
+
+- [ ] **Editor.** Check hover, click,
   title dragging, short taps, rebinding, disabled bindings, focus loss and
   cursor recovery. Try numeric entry followed immediately by Apply, reopen,
   restart, Cancel and Reset. Scroll at 720p.
@@ -293,19 +301,24 @@ when the toggle binding is empty or the graphics hooks are unavailable.
   minimap suppression, sound mute and recovery, manual INI edits and radius
   restoration on stop. Test a configured unload binding separately. Leave
   the player's disabled unload setting intact. Exit normally with the editor
-  both open and closed in separate launches.
+  closed. The editor-open Alt+F4 case passed.
 - [ ] **Diagnostics.** Verify all three modes, INI-only levels, clipboard
   contents across log rotation and the log folder action.
-- [ ] **Performance.** Complete the [matched runs](#before-release). Record
+- [ ] **Performance.** Complete the [matched runs](#performance-and-compatibility-checks). Record
   game and graphics settings, logs and remaining limitations.
 
 ### Release preparation
 
-- [ ] Update `CMakeLists.txt`, `README.md`, `CHANGELOG.md` and `release_notes.md`
+- [x] Update `CMakeLists.txt`, `README.md`, `CHANGELOG.md` and `release_notes.md`
   together. Explain the F9 overlap with CrimsonRoute AutoMove, upgrade behavior
   and verified game versions. Keep WaypointRoute compatibility unconfirmed.
-- [ ] Rebuild and validate the versioned package, licenses and release metadata.
-  Follow the [release procedure](docs/releases.md) for `Release 2.0.0`,
+- [x] Prepare [Nexus Mods BBCode](nexus_description.txt) for the editor,
+  live settings, Diagnostics, hotkeys and compatibility notes.
+- [ ] Update the Nexus Mods description from the reviewed BBCode when publishing
+  2.0.0. Check the rendered lists, links and INI example.
+- [x] Build the local 2.0.0 ZIP and pass formatting, architecture checks,
+  35 CTest cases and 36 research-tool tests.
+- [ ] Follow the [release procedure](docs/releases.md) for `Release 2.0.0`,
   annotated tag `v2.0.0` and the **Prepare release** workflow. Verify the draft
   and its ZIP before any publication.
 

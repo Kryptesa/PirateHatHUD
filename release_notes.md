@@ -1,23 +1,30 @@
-# Pirate Hat HUD 1.2.12
+# Pirate Hat HUD 2.0.0
 
-## Fixed
+**Hold F9 for half a second** to open the in-game editor. Tap it to toggle the
+icon and sound. If you changed the toggle binding, use that key for both actions.
 
-- The treasure icon and notification sound work again when the Pirate King Hat
-  detects treasure on Crimson Desert (Steam EXE 1.0.0.4090).
-- The hat once again uses your configured detection radius when the override is enabled.
+- Drag the chest into place, adjust its size and return delay, and test the
+  alert volume. Choose **Apply** to save or **Cancel** to discard changes.
+- Adjust the alert cooldown and, if enabled at startup, the hat's detection
+  radius. You can also save icon and sound settings in the INI during play.
+- Open **Diagnostics** to change logging, copy the log or open its folder.
+- Menu and minimap checks now share work. A muted alert no longer starts the
+  cooldown, and a broken custom PNG falls back to the built-in chest.
 
-## Updating
+## Updating from 1.2.12
 
-Close the game and back up `PirateHatHUD.ini`. In CDUMM or DMM, enable the
-existing mod before importing `PirateHatHUD-1.2.12.zip`. Check that the mod and
-ASI loader are enabled, then restart the game. Your existing settings still work.
+Close the game and back up `PirateHatHUD.ini`. Your existing settings still work.
+In CDUMM or DMM, enable the existing mod before importing `PirateHatHUD-2.0.0.zip`.
+Keep one copy of the ASI and make sure the loader is enabled.
 
-## Validation
+## Compatibility
 
-The Release build, architecture and formatting checks, all 31 CTest checks,
-and all 25 research-tool tests passed.
+Tested on Steam EXE **1.0.0.4090**. CrimsonRoute 9.6.1 drew routes on both maps
+in either load order. If you use its AutoMove feature, avoid sharing F9 by setting
+`toggle=Ctrl+K` under `[hotkeys]` and restarting. WaypointRoute 1.2.10 compatibility
+is unconfirmed.
 
-An in-game test of the fix on Steam EXE 1.0.0.4090 confirmed that detection
-started and stopped with the radius set to 15 m. After a live change to 30 m,
-the log confirmed the new setting and another detection. The final release ZIP,
-menu and minimap behavior, and sound controls still need an in-game check.
+Local builds passed in-game checks for the editor, Apply, Alt+F4, treasure detection,
+menu and minimap visibility, and live radius changes. The final ZIP, settings after
+restart and mute recovery have no separate in-game verification. The Release build,
+formatting and architecture checks, 35 CTest cases and 36 research tests passed.

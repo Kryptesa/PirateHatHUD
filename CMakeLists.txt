@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(PirateHatHUD VERSION 1.2.12 LANGUAGES C CXX RC)
+project(PirateHatHUD VERSION 2.0.0 LANGUAGES C CXX RC)
 
 include(cmake/Architecture.cmake)
 add_custom_target(architecture-check ALL

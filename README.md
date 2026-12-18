@@ -5,21 +5,21 @@ a chest icon appears on screen and a short sound plays when detection becomes ac
 The icon hides while the minimap is off or a menu is open,
 and returns after a short delay when you get back to the game.
 
-**Current version: 1.2.12** · Windows x64 · DirectX 12
+**Current version: 2.0.0** · Windows x64 · DirectX 12
 
 ## Installation
 
 With [CDUMM](https://github.com/faisalkindi/CrimsonDesert-UltimateModsManager) or
 [Definitive Mod Manager (DMM)](https://www.nexusmods.com/crimsondesert/mods/633), drag
-`PirateHatHUD-1.2.12.zip` into the manager, enable the mod on the ASI page, and make
+`PirateHatHUD-2.0.0.zip` into the manager, enable the mod on the ASI page, and make
 sure the ASI loader is enabled. Restart the game.
 
 If you use another ASI loader, put `PirateHatHUD.asi` and `PirateHatHUD.ini` together
 in its plugin folder. The default icon and sound are built into the mod, so you don't
 need to copy a PNG or WAV.
 
-When updating, back up your INI first and check that you don't have a second copy
-of the ASI installed. Older versions used `config.ini`; move those settings into
+Version 2.0.0 accepts your existing 1.2.12 settings. Back up your INI and check
+that you have only one ASI installed. Older versions used `config.ini`. Move those settings into
 `PirateHatHUD.ini`. The old filename is still accepted if the new file is missing.
 
 For CDUMM or DMM updates, close the game and enable the mod in the manager before
@@ -29,11 +29,7 @@ behind when it is later uninstalled. If that happens, check `bin64` for `PirateH
 
 ## Settings and hotkeys
 
-**Version note.** The settings editor, live icon settings, live sound cooldown and automatic PNG
-fallback are part of the upcoming 1.3.0 update. In the published 1.2.12 build,
-only notification volume and the startup-enabled hat radius reload during play.
-
-### In-game editor (1.3.0)
+### In-game editor
 
 Hold the toggle binding (F9 by default) for half a second to open the editor.
 A quick tap toggles the HUD and sound on release. Holding the key keeps the
@@ -67,6 +63,14 @@ Resizing the game window or losing the renderer cancels the draft.
 The editor is available in English only.
 Sound-only sessions and sessions without graphics hooks keep immediate toggling
 and INI editing. No additional key is reserved.
+
+### Other mods
+
+On Steam EXE **1.0.0.4090**, CrimsonRoute 9.6.1 drew routes on the minimap and world
+map with the editor installed in both load orders. CrimsonRoute AutoMove can also
+receive F9. If you use it, choose a different toggle such as `toggle=Ctrl+K` under
+`[hotkeys]` and restart the game. WaypointRoute 1.2.10 did not draw a route even
+when tested alone, so compatibility with that version is unconfirmed.
 
 ### INI settings
 
@@ -330,7 +334,7 @@ SDK, the C++ CMake tools, and Git. From PowerShell:
 ```
 
 This builds Release, runs the architecture checks and tests, and creates
-`dist/PirateHatHUD-1.2.12.zip`. The unpacked mod is in
+`dist/PirateHatHUD-2.0.0.zip`. The unpacked mod is in
 `build/ninja/Release/PirateHatHUD/`. For Debug, add `-Configuration Debug`.
 Dependencies are downloaded on the first build. The ASI embeds the editor markup,
 styles, RmlUi Core and FreeType. No separate UI installation is needed.

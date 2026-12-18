@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.0 - 2026-12-18
+
 - Hold the toggle hotkey for half a second to open the in-game editor. Drag the
   preview icon, adjust placement, sound and range, then apply or cancel changes.
   A short tap still toggles the HUD and sound.
@@ -17,8 +19,9 @@
   Invalid live edits keep the previous value. Debug logs show applied changes.
 - Fall back to the embedded icon when the custom PNG cannot be decoded. Sound
   and the optional radius override remain available even if both images fail.
-- Share UI discovery between the menu and minimap, skip unchanged HUD updates
-  and avoid repeated stop requests while sound is suppressed.
+- Reduce CPU use by sharing menu and minimap checks and skipping unchanged HUD updates.
+- Return keyboard and mouse control to the game's exit prompt when you press
+  Alt+F4 with the editor open. Unsaved changes are discarded.
 
 ## 1.2.12 - 2026-12-17
 
