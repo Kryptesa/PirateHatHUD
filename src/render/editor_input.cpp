@@ -206,6 +206,12 @@ bool keyboard(Session& session, WPARAM key, bool down, bool repeat) {
   return true;
 }
 
+bool close_request(UINT message, WPARAM wparam, LPARAM lparam) {
+  return message == WM_CLOSE ||
+    (message == WM_SYSCOMMAND && (wparam & 0xfff0) == SC_CLOSE) ||
+    (message == WM_SYSKEYDOWN && wparam == VK_F4 && (HIWORD(lparam) & KF_ALTDOWN));
+}
+
 LRESULT CALLBACK subclass(
   HWND window,
   UINT message,
@@ -216,16 +222,8 @@ LRESULT CALLBACK subclass(
 ) {
   const auto session = current().load();
   const bool matching = session && session->id == id && session->window == window;
-  if (
-    !matching ||
-    !session->active ||
-    message == WM_KILLFOCUS ||
-    message == WM_NCDESTROY ||
-    (message == WM_SIZE &&
-      (LOWORD(lparam) != session->client.right || HIWORD(lparam) != session->client.bottom)) ||
-    (message == WM_ACTIVATEAPP && !wparam) ||
-    (message == WM_ACTIVATE && LOWORD(wparam) == WA_INACTIVE)
-  ) {
+  // The game can open its exit prompt synchronously without losing focus.
+  const auto release_and_forward = [&]() -> LRESULT {
     if (matching) {
       session->active = false;
       session->attached = false;
@@ -238,6 +236,19 @@ LRESULT CALLBACK subclass(
       return 0;
     }
     return DefSubclassProc(window, message, wparam, lparam);
+  };
+  if (
+    !matching ||
+    !session->active ||
+    close_request(message, wparam, lparam) ||
+    message == WM_KILLFOCUS ||
+    message == WM_NCDESTROY ||
+    (message == WM_SIZE &&
+      (LOWORD(lparam) != session->client.right || HIWORD(lparam) != session->client.bottom)) ||
+    (message == WM_ACTIVATEAPP && !wparam) ||
+    (message == WM_ACTIVATE && LOWORD(wparam) == WA_INACTIVE)
+  ) {
+    return release_and_forward();
   }
 
   if (message == bridge_message() && wparam == id) {
@@ -273,6 +284,9 @@ LRESULT CALLBACK subclass(
       }
     } else if (raw.header.dwType == RIM_TYPEKEYBOARD) {
       const auto& key = raw.data.keyboard;
+      if (key.Message == WM_SYSKEYDOWN && key.VKey == VK_F4 && !(key.Flags & RI_KEY_BREAK)) {
+        return release_and_forward();
+      }
       if (key.Message == WM_SYSKEYDOWN || key.Message == WM_SYSKEYUP) {
         break;
       }

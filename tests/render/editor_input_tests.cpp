@@ -19,6 +19,8 @@ std::atomic<bool> g_stalled = false;
 LRESULT CALLBACK
 existing_mod(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR, DWORD_PTR) {
   switch (message) {
+  case WM_CLOSE:
+  case WM_SYSCOMMAND:
   case WM_CHAR:
   case WM_KEYDOWN:
   case WM_KEYUP:
@@ -228,6 +230,10 @@ int main() {
   CHECK(!io.MouseDrawCursor && !io.MouseDown[0] && !ImGui::IsKeyDown(ImGuiKey_Enter));
   ImGui::EndFrame();
   CHECK(input::detail::attach(g_host));
+  CHECK(send(WM_SYSKEYDOWN, VK_F4) == 42);
+  CHECK(send(WM_SYSCOMMAND, SC_MINIMIZE) == 42);
+  CHECK(send(WM_KEYDOWN, VK_F4) == 0);
+  CHECK(send(WM_KEYUP, VK_F4) == 0);
   CHECK(send(WM_CHAR, '7') == 0);
   send(WM_KILLFOCUS);
   CHECK(send(WM_CHAR, '9') == 42);
@@ -240,6 +246,28 @@ int main() {
   send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(800, 600));
   CHECK(send(WM_MOUSEMOVE) == 42);
   input::stop();
+
+  // The game can ask for confirmation on the same window without a focus change.
+  struct ExitRequest {
+    UINT message;
+    WPARAM wparam;
+    LPARAM lparam;
+  };
+  for (const auto& request : {
+         ExitRequest{WM_SYSKEYDOWN, VK_F4, MAKELPARAM(1, KF_ALTDOWN)},
+         ExitRequest{WM_SYSCOMMAND, SC_CLOSE | 1, 0},
+         ExitRequest{WM_CLOSE, 0, 0},
+       }) {
+    CHECK(input::detail::attach(g_host));
+    CHECK(send(WM_CHAR, '7') == 0);
+    CHECK(send(request.message, request.wparam, request.lparam) == 42);
+    CHECK(send(WM_KEYDOWN, VK_SPACE) == 42);
+    CHECK(send(WM_LBUTTONDOWN) == 42 && send(WM_LBUTTONUP) == 42);
+    frame();
+    CHECK(!io.MouseDrawCursor && io.InputQueueCharacters.empty());
+    ImGui::EndFrame();
+    input::stop();
+  }
 
   CHECK(input::detail::attach(g_host));
   CHECK(PostMessageW(g_host, WM_APP + 1, 0, 0));

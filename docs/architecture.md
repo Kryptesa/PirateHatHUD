@@ -277,8 +277,9 @@ library API:
   in arrival order with their original coordinates and modifiers. Raw key
   presses held before capture retain game ownership until release. ImGui draws
   the latest cursor position and receives key and click events only for its
-  fallback panel. Focus loss, resize and
-  queue overflow cancel capture.
+  fallback panel. Focus loss, resize and queue overflow cancel capture.
+  The subclass releases capture before forwarding Alt+F4 or a window close
+  request so the game can handle confirmation on the same window.
   A delayed subclass becomes inert on stop and removes itself on the next
   message. The application closes the editor before shutting down the hooks.
 

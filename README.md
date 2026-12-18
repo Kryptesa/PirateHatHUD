@@ -52,6 +52,7 @@ such as Ctrl+K works the same way. An empty binding disables both gestures.
   final save operation, check for a recovery copy ending in `.tmp.bak` beside the INI.
   Cancel, Escape, the close button, a second hold
   or switching away from the game discards unsaved changes.
+  Alt+F4 also discards the draft and returns control to the game's exit prompt.
 - Expand Diagnostics to select Off, Normal (Info) or Detailed (Debug).
   Changes take effect on Apply. Manual Trace, Warn and Error levels remain
   intact when editing unrelated fields. Copy Log copies the current file
