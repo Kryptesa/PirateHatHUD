@@ -46,6 +46,24 @@ struct Fixture {
     return false;
   }
 
+  bool has_fill(ImU32 color, float x, float y, float width, float height) const {
+    for (const auto* list : ImGui::GetDrawData()->CmdLists) {
+      for (int i = 0; i + 3 < list->VtxBuffer.Size; ++i) {
+        const auto* v = &list->VtxBuffer[i];
+        if (
+          v[0].col == color &&
+          v[0].pos.x == origin.x + x &&
+          v[0].pos.y == origin.y + y &&
+          v[2].pos.x == v[0].pos.x + width &&
+          v[2].pos.y == v[0].pos.y + height
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   void display(ImVec2 size, ImVec2 top_left) {
     origin = top_left;
     io.DisplaySize = size;
@@ -151,13 +169,13 @@ int main() {
   ui.click(165, 133);
   ui.click(224, 133);
   CHECK(hud.x == 101 && hud.y == -406);
-  ui.move(26, 213);
+  ui.move(30, 213);
   ui.button(true);
   CHECK(hud.scale == .25f);
   ui.move(367, 232);
   CHECK(hud.scale == 4);
   ui.button(false);
-  ui.move(26, 213);
+  ui.move(30, 213);
   CHECK(hud.scale == 4);
   ui.enter(288, 181, "125");
   CHECK(hud.scale == 1.25f);
@@ -182,10 +200,28 @@ int main() {
   CHECK(values.radius == 12.5f);
   ui.enter(280, 396, "72");
   CHECK(values.volume == 72);
-  ui.click(188, 495);
+  ui.click(191, 495);
   CHECK(values.cooldown_ms == 30000);
   CHECK(ui.click(165, 536) == EditorAction::test_sound);
   CHECK(ui.frame() == EditorAction::none);
+
+  // At 125% the collapsed body fits exactly. Hovering the label highlights only
+  // the right-hand control, aligned with the one-pixel borders of the Scale field.
+  ui.display({2560, 1440}, {2058, 195});
+  ui.wheel(-1);
+  ui.move(100, 925);
+  constexpr auto border = IM_COL32(132, 112, 80, 255);
+  constexpr auto hover = IM_COL32(49, 45, 37, 255);
+  CHECK(ui.has_fill(border, 309, 208, 132, 1));
+  CHECK(ui.has_fill(border, 440, 209, 1, 37));
+  CHECK(ui.has_fill(hover, 309, 906, 132, 39));
+  CHECK(ui.has_fill(bright, 309, 944, 132, 1));
+  ui.click(420, 925);
+  ui.frame();
+  ui.frame();
+  ui.click(380, 845);
+  CHECK(values.level == phi::LogLevel::debug);
+  ui.click(420, 794);
 
   // At 720p the body scrolls while the header and footer stay fixed.
   ui.display({1280, 720}, {874, 72});

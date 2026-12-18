@@ -17,10 +17,12 @@ bool Dx12Renderer::prepare_shaders() {
   wchar_t directory[MAX_PATH]{};
   const auto size = GetWindowsDirectoryW(directory, MAX_PATH);
   if (size && size < MAX_PATH) {
-    std::ifstream file(
-      std::filesystem::path(directory) / L"Fonts" / L"segoeui.ttf",
-      std::ios::binary | std::ios::ate
-    );
+    const auto fonts = std::filesystem::path(directory) / L"Fonts";
+    constexpr auto mode = std::ios::binary | std::ios::ate;
+    std::ifstream file(fonts / L"seguisb.ttf", mode);
+    if (!file) {
+      file.open(fonts / L"segoeui.ttf", mode);
+    }
     const std::streamoff bytes = file.tellg();
     if (bytes > 0 && bytes <= 16 * 1024 * 1024) {
       editor_font_.resize(static_cast<size_t>(bytes));
@@ -171,6 +173,8 @@ bool Dx12Renderer::initialize(IDXGISwapChain* target_swap, ID3D12CommandQueue* t
   if (!editor_font_.empty()) {
     ImFontConfig config;
     config.FontDataOwnedByAtlas = false;
+    config.OversampleH = 2;
+    config.RasterizerMultiply = 1.12f;
     io.Fonts->AddFontFromMemoryTTF(
       editor_font_.data(),
       static_cast<int>(editor_font_.size()),

@@ -12,15 +12,21 @@ constexpr float kHeader = 66;
 constexpr float kFooter = 72;
 constexpr float kSummary = 702;
 constexpr float kExpanded = 807;
-constexpr float kLeft = 26;
-constexpr float kRight = 350;
+constexpr float kLeft = 29;
+constexpr float kRight = kWidth - kLeft;
 constexpr float kTrack = kRight - kLeft;
+constexpr float kFieldWidth = 106;
+constexpr float kFieldX = kRight - kFieldWidth;
+constexpr float kFieldHeight = 31;
+constexpr float kText = 17;
+constexpr float kSmall = 15;
+constexpr float kHeading = 20;
 
 constexpr auto kPaper = IM_COL32(240, 234, 217, 255);
 constexpr auto kGold = IM_COL32(231, 192, 124, 255);
 constexpr auto kBright = IM_COL32(255, 218, 147, 255);
-constexpr auto kDim = IM_COL32(181, 179, 164, 255);
-constexpr auto kBorder = IM_COL32(107, 93, 66, 255);
+constexpr auto kDim = IM_COL32(200, 197, 181, 255);
+constexpr auto kBorder = IM_COL32(132, 112, 80, 255);
 constexpr auto kDark = IM_COL32(13, 18, 20, 255);
 constexpr auto kBody = IM_COL32(21, 27, 30, 255);
 constexpr auto kHover = IM_COL32(49, 45, 37, 255);
@@ -69,7 +75,31 @@ struct Canvas {
   ImDrawList* draw = ImGui::GetWindowDrawList();
 
   ImVec2 point(float x, float y) const {
-    return {origin.x + scale * x, origin.y + scale * y};
+    return {std::round(origin.x + scale * x), std::round(origin.y + scale * y)};
+  }
+
+  ImVec2 size(float x, float y, float w, float h) const {
+    const auto a = point(x, y);
+    const auto b = point(x + w, y + h);
+    return {b.x - a.x, b.y - a.y};
+  }
+
+  // Snap the outer edges first. Scaling a logical one-unit inset independently
+  // produces alternating one- and two-pixel borders at 125% and 150%.
+  void outline(float x, float y, float w, float h, ImU32 color, bool sides = true) const {
+    const auto a = point(x, y);
+    const auto b = point(x + w, y + h);
+    draw->AddRectFilled(a, {b.x, a.y + 1}, color);
+    draw->AddRectFilled({a.x, b.y - 1}, b, color);
+    if (sides) {
+      draw->AddRectFilled({a.x, a.y + 1}, {a.x + 1, b.y - 1}, color);
+      draw->AddRectFilled({b.x - 1, a.y + 1}, {b.x, b.y - 1}, color);
+    }
+  }
+
+  void divider(float y) const {
+    const auto start = point(kLeft, y);
+    draw->AddRectFilled(start, {point(kRight, y).x, start.y + 1}, kBorder);
   }
 
   void box(float x, float y, float w, float h, ImU32 color) const {
@@ -91,19 +121,38 @@ struct Canvas {
     float center_y,
     const char* value,
     ImU32 color,
-    float size = 16,
+    float font_size = kText,
     float align = 0
   ) const {
-    ImGui::PushFont(nullptr, size * scale);
+    ImGui::PushFont(nullptr, std::round(font_size * scale));
     const auto extent = ImGui::CalcTextSize(value);
-    const auto p = point(x, center_y);
-    draw->AddText({p.x - extent.x * align, p.y - extent.y / 2}, color, value);
+    auto p = point(x, center_y);
+    p.x -= std::round(extent.x * align);
+    p.y -= std::round(extent.y / 2);
+    draw->AddText(p, color, value);
     ImGui::PopFont();
   }
 
   bool hit(const char* id, float x, float y, float w, float h) const {
     ImGui::SetCursorScreenPos(point(x, y));
-    return ImGui::InvisibleButton(id, {w * scale, h * scale});
+    return ImGui::InvisibleButton(id, size(x, y, w, h));
+  }
+
+  ImU32 button_face(float x, float y, float w, float h, bool selected = false) const {
+    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    const auto gold = hot ? kBright : kGold;
+    box(x, y, w, h, selected ? gold : (hot ? kHover : kDark));
+    outline(x, y, w, h, selected || hot ? gold : kBorder);
+    return selected ? kDark : gold;
+  }
+
+  void plus_minus(float x, float y, bool plus, ImU32 color) const {
+    const auto p = point(x, y);
+    const float arm = std::round(5 * scale);
+    draw->AddRectFilled({p.x - arm, p.y - 1}, {p.x + arm, p.y + 1}, color);
+    if (plus) {
+      draw->AddRectFilled({p.x - 1, p.y - arm}, {p.x + 1, p.y + arm}, color);
+    }
   }
 
   bool button(
@@ -117,28 +166,19 @@ struct Canvas {
   ) const {
     ImGui::BeginDisabled(!enabled);
     const bool clicked = hit(caption, x, y, w, h);
-    const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
-    const auto gold = hot ? kBright : kGold;
-    box(x, y, w, h, selected || hot ? gold : kBorder);
-    box(x + 1, y + 1, w - 2, h - 2, selected ? gold : (hot ? kHover : kDark));
-    text(x + w / 2, y + h / 2, caption, enabled ? (selected ? kDark : gold) : kMuted, 16, .5f);
+    const auto color = button_face(x, y, w, h, selected);
+    text(x + w / 2, y + h / 2, caption, enabled ? color : kMuted, kText, .5f);
     ImGui::EndDisabled();
-    return clicked;
-  }
-
-  bool link(const char* caption, float x, float y, float w, ImU32 color) const {
-    const bool clicked = hit(caption, x, y, w, 38);
-    text(x + w / 2, y + 19, caption, ImGui::IsItemHovered() ? kBright : color, 16, .5f);
     return clicked;
   }
 
   void section(float y, const char* title) const {
     if (y > 0) {
-      box(kLeft, y, kTrack, 1, kBorder);
+      divider(y);
     }
-    diamond(32, y + 23, 6, kGold);
-    diamond(32, y + 23, 3, kBody);
-    text(48, y + 23, title, kGold, 20);
+    diamond(kLeft + 6, y + 23, 6, kGold);
+    diamond(kLeft + 6, y + 23, 3, kBody);
+    text(kLeft + 22, y + 23, title, kGold, kHeading);
   }
 
   template <typename T>
@@ -153,9 +193,13 @@ struct Canvas {
   ) const {
     char buffer[32]{};
     std::to_chars(buffer, buffer + sizeof(buffer) - 1, value);
-    box(x, y, w, 31, kDark);
-    ImGui::SetCursorScreenPos(point(x, y));
-    ImGui::SetNextItemWidth((unit ? w - 29 : w) * scale);
+    box(x, y, w, kFieldHeight, kDark);
+    const auto bounds = size(x, y, w, kFieldHeight);
+    const auto start = point(x, y);
+    const float padding = std::floor((bounds.y - ImGui::GetFontSize()) / 2);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {std::round(8 * scale), padding});
+    ImGui::SetCursorScreenPos(start);
+    ImGui::SetNextItemWidth(bounds.x - (unit ? std::round(29 * scale) : 0));
     const bool changed = ImGui::InputText(
       "##number",
       buffer,
@@ -163,9 +207,11 @@ struct Canvas {
       ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CharsDecimal
     );
     const bool active = ImGui::IsItemActive() || ImGui::IsItemHovered();
-    draw->AddRect(point(x, y), point(x + w, y + 31), active ? kGold : kBorder);
+    ImGui::PopStyleVar();
+    // The adjacent step buttons supply the two vertical dividers for X and Y.
+    outline(x, y, w, kFieldHeight, active ? kGold : kBorder, unit != nullptr);
     if (unit) {
-      text(x + w - 8, y + 15, unit, kDim, 14, 1);
+      text(x + w - 8, y + kFieldHeight / 2, unit, kDim, kSmall, 1);
     }
     if (!changed) {
       return false;
@@ -184,12 +230,19 @@ struct Canvas {
 
   void coordinate(const char* axis, float x, int& value) const {
     ImGui::PushID(axis);
-    text(x, 67, axis, kGold);
-    if (button("-", x + 21, 52, 29, 31) && value > INT_MIN) {
+    constexpr float center = 52 + kFieldHeight / 2;
+    const auto step = [&](float left, bool plus) {
+      const bool clicked = hit(plus ? "+" : "-", left, 52, 28, kFieldHeight);
+      const auto color = button_face(left, 52, 28, kFieldHeight);
+      plus_minus(left + 14, center, plus, color);
+      return clicked;
+    };
+    text(x, center, axis, kGold);
+    if (step(x + 21, false) && value > INT_MIN) {
       --value;
     }
     number(x + 49, 52, 80, value, INT_MIN, INT_MAX);
-    if (button("+", x + 128, 52, 29, 31) && value < INT_MAX) {
+    if (step(x + 129, true) && value < INT_MAX) {
       ++value;
     }
     ImGui::PopID();
@@ -208,22 +261,26 @@ struct Canvas {
   ) const {
     ImGui::PushID(name);
     ImGui::BeginDisabled(!enabled);
-    text(kLeft, y + 15, name, enabled ? kPaper : kMuted);
-    bool changed = number(244, y, 106, value, min, max, unit);
-    hit("##slider", kLeft - 8, y + 34, kTrack + 16, 26);
+    text(kLeft, y + kFieldHeight / 2, name, enabled ? kPaper : kMuted);
+    bool changed = number(kFieldX, y, kFieldWidth, value, min, max, unit);
+    constexpr float start = kLeft + 8;
+    constexpr float length = kTrack - 16;
+    hit("##slider", kLeft, y + 34, kTrack, 26);
     if (ImGui::IsItemActive()) {
-      const auto dx = ImGui::GetIO().MousePos.x - point(kLeft, 0).x;
-      const double fraction = std::clamp(dx / (scale * kTrack), 0.f, 1.f);
+      const float left = point(start, y).x;
+      const float width = point(start + length, y).x - left;
+      const auto dx = ImGui::GetIO().MousePos.x - left;
+      const double fraction = std::clamp(dx / width, 0.f, 1.f);
       value = static_cast<T>(min + std::round(fraction * (max - min) / step) * step);
       changed = true;
     }
     const auto color = enabled ? (ImGui::IsItemHovered() ? kBright : kGold) : kMuted;
     const auto fraction = (static_cast<float>(value) - min) / (max - min);
-    const float filled = kTrack * std::clamp(fraction, 0.f, 1.f);
-    box(kLeft, y + 45, kTrack, 4, IM_COL32(81, 80, 68, 255));
-    box(kLeft, y + 45, filled, 4, color);
-    diamond(kLeft + filled, y + 47, 10, kDark);
-    diamond(kLeft + filled, y + 47, 8, color);
+    const float filled = length * std::clamp(fraction, 0.f, 1.f);
+    box(start, y + 45, length, 4, IM_COL32(81, 80, 68, 255));
+    box(start, y + 45, filled, 4, color);
+    diamond(start + filled, y + 47, 10, kDark);
+    diamond(start + filled, y + 47, 8, color);
     ImGui::EndDisabled();
     ImGui::PopID();
     return changed;
@@ -248,18 +305,18 @@ void reset(EditorValues& values) {
 void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAction& action) {
   auto& hud = values.preview;
   c.section(0, "Indicator");
-  c.text(kRight, 23, "Drag the icon to move", kDim, 14, 1);
+  c.text(kRight, 23, "Drag the icon to move", kDim, kSmall, 1);
   c.coordinate("X", kLeft, hud.x);
-  c.coordinate("Y", 193, hud.y);
+  c.coordinate("Y", kRight - 157, hud.y);
   int percent = static_cast<int>(std::round(hud.scale * 100));
   if (c.slider(100, "Scale", "%", percent, 25, 400)) {
     hud.scale = percent / 100.f;
   }
   c.slider(162, "Return delay", "ms", values.delay_ms, 0, 60000, 100);
-  c.text(kLeft, 240, "Preview", kPaper);
+  c.text(kLeft, 225 + kFieldHeight / 2, "Preview", kPaper);
   const char* preview = hud.visible ? "On" : "Off";
   ImGui::PushID("preview");
-  if (c.button(preview, 274, 225, 76, 31, hud.visible)) {
+  if (c.button(preview, kFieldX, 225, kFieldWidth, kFieldHeight, hud.visible)) {
     hud.visible = !hud.visible;
   }
   ImGui::PopID();
@@ -278,19 +335,19 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
   const auto hint = values.radius_available
     ? "Applied independently of the HUD"
     : "Enable [treasure] in the INI and restart";
-  c.text(kLeft, 625, hint, kDim, 14);
+  c.text(kLeft, 625, hint, kDim, kSmall);
 
   constexpr const char* names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"};
   if (c.hit("##diagnostics", kLeft, 651, kTrack, 46)) {
     diagnostics = !diagnostics;
     ImGui::SetScrollY((diagnostics ? kExpanded : kSummary) * c.scale);
   }
-  if (ImGui::IsItemHovered()) {
-    c.box(kLeft - 7, 652, kTrack + 14, 45, kHover);
-  }
+  constexpr float center = 674;
+  constexpr float top = center - kFieldHeight / 2;
+  const auto color = c.button_face(kFieldX, top, kFieldWidth, kFieldHeight);
   c.section(651, "Diagnostics");
-  c.text(326, 674, names[static_cast<int>(values.level)], kDim, 14, 1);
-  c.text(kRight, 674, diagnostics ? "-" : "+", kGold, 20, 1);
+  c.text(kFieldX + 8, center, names[static_cast<int>(values.level)], kPaper, kSmall);
+  c.plus_minus(kRight - 15, center, !diagnostics, color);
   if (!diagnostics) {
     return;
   }
@@ -300,12 +357,12 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
     }
   };
   mode(kLeft, "Off", LogLevel::off);
-  mode(136, "Normal", LogLevel::info);
-  mode(246, "Detailed", LogLevel::debug);
+  mode(kLeft + 110, "Normal", LogLevel::info);
+  mode(kRight - 104, "Detailed", LogLevel::debug);
   if (c.button("Copy log", kLeft, 749, 158, 36)) {
     action = EditorAction::copy_log;
   }
-  if (c.button("Open folder", 192, 749, 158, 36)) {
+  if (c.button("Open folder", kRight - 158, 749, 158, 36)) {
     action = EditorAction::open_folder;
   }
 }
@@ -330,18 +387,17 @@ const char* feedback_text(EditorMessage message) {
 
 void header(const Canvas& c, float height, ImVec2& position, EditorAction& action) {
   c.box(0, 0, kWidth, height, kDark);
-  c.box(1, 1, kWidth - 2, height - 2, kGold);
-  c.box(2, 2, kWidth - 4, height - 4, kDark);
-  c.box(5, 5, kWidth - 10, height - 10, kBorder);
-  c.box(6, 6, kWidth - 12, height - 12, kBody);
+  c.outline(1, 1, kWidth - 2, height - 2, kGold);
+  c.box(5, 5, kWidth - 10, height - 10, kBody);
+  c.outline(5, 5, kWidth - 10, height - 10, kBorder);
   c.diamond(42, 34, 19, kGold);
   c.diamond(42, 34, 17, kBody);
   c.box(32, 31, 20, 10, kGold);
   c.box(33, 32, 18, 8, kDark);
   c.box(34, 27, 16, 3, kGold);
   c.box(40, 32, 4, 4, kGold);
-  c.text(73, 33, "Pirate Hat HUD", kPaper, 20);
-  c.box(kLeft, kHeader - 1, kTrack, 1, kBorder);
+  c.text(73, 33, "Pirate Hat HUD", kPaper, 22);
+  c.divider(kHeader - 1);
   c.diamond(kWidth / 2, kHeader - 1, 4, kGold);
 
   c.hit("##title", 6, 6, 320, 58);
@@ -368,17 +424,17 @@ void footer(
   std::optional<EditorMessage> message,
   EditorAction& action
 ) {
-  c.box(kLeft, y, kTrack, 1, kBorder);
+  c.divider(y);
   if (message) {
-    c.text(kWidth / 2, y + 11, feedback_text(*message), kGold, 14, .5f);
+    c.text(kWidth / 2, y + 11, feedback_text(*message), kGold, kSmall, .5f);
   }
-  if (c.link("Reset", 17, y + 21, 102, kDim)) {
+  if (c.button("Reset", kLeft, y + 21, 104, 38)) {
     reset(values);
   }
-  if (c.link("Cancel", 123, y + 21, 104, kPaper)) {
+  if (c.button("Cancel", kLeft + 110, y + 21, 104, 38)) {
     action = EditorAction::cancel;
   }
-  if (c.button("Apply", 235, y + 21, 115, 38, true)) {
+  if (c.button("Apply", kRight - 104, y + 21, 104, 38, true)) {
     action = EditorAction::apply;
   }
 }
@@ -430,7 +486,7 @@ EditorAction EditorPanel::draw() {
   if (height < kHeader + kFooter + 40 || display.x < kWidth * scale) {
     return EditorAction::cancel;
   }
-  const ImVec2 size{scale * kWidth, scale * height};
+  const ImVec2 size{std::round(scale * kWidth), std::round(scale * height)};
   if (!opened_frame_) {
     opened_frame_ = ImGui::GetFrameCount();
   }
@@ -447,9 +503,8 @@ EditorAction EditorPanel::draw() {
   }
   const bool icon_hovered = drag_icon(size);
 
-  ImGui::PushFont(nullptr, 16 * scale);
+  ImGui::PushFont(nullptr, std::round(kText * scale));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {8 * scale, 7 * scale});
   ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 8 * scale);
   ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0);
   ImGui::PushStyleColor(ImGuiCol_Text, kGold);
@@ -473,11 +528,13 @@ EditorAction EditorPanel::draw() {
     header(panel, height, position_, action);
     const float bottom = height - kFooter;
     ImGui::SetCursorScreenPos(panel.point(10, kHeader));
-    ImGui::SetNextWindowContentSize({0, (diagnostics_ ? kExpanded : kSummary) * scale});
+    // Measure both heights from the same snapped edge to avoid a spurious scrollbar.
+    const auto content = panel.size(10, kHeader, kWidth - 20, diagnostics_ ? kExpanded : kSummary);
+    ImGui::SetNextWindowContentSize({0, content.y});
     if (resized) {
       ImGui::SetNextWindowScroll({0, 0});
     }
-    const ImVec2 body_size{(kWidth - 20) * scale, (bottom - kHeader) * scale};
+    const auto body_size = panel.size(10, kHeader, kWidth - 20, bottom - kHeader);
     if (ImGui::BeginChild("settings", body_size, 0, ImGuiWindowFlags_NoBackground)) {
       const ImVec2 origin{panel.origin.x, ImGui::GetCursorScreenPos().y};
       // InputText can hold an unsubmitted edit across a close and immediate reopen.
@@ -494,7 +551,7 @@ EditorAction EditorPanel::draw() {
   }
   ImGui::PopItemFlag();
   ImGui::PopStyleColor(7);
-  ImGui::PopStyleVar(4);
+  ImGui::PopStyleVar(3);
   ImGui::PopFont();
   return action;
 }
