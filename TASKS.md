@@ -79,7 +79,7 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 
 - [x] Use `hotkeys.toggle` (default F9), including remapped keys, modifiers and
   mouse buttons. An empty binding disables both gestures. Add no new hotkey.
-- [x] Toggle the icon and sound on short release. Holding for one second opens
+- [x] Toggle the icon and sound on short release. Holding for half a second opens
   or closes the editor once, even when the mod is toggled off. Preserve the
   toggle state on hold and suppress the following release.
 - [x] Cancel pending gestures on focus loss. Restore game input and cursor state

@@ -35,7 +35,7 @@ only notification volume and the startup-enabled hat radius reload during play.
 
 ### In-game editor (1.3.0)
 
-Hold the toggle binding (F9 by default) for one second to open the editor.
+Hold the toggle binding (F9 by default) for half a second to open the editor.
 A quick tap toggles the HUD and sound on release. Holding the key keeps the
 toggle state intact, even if the HUD is currently off. A custom combination
 such as Ctrl+K works the same way. An empty binding disables both gestures.

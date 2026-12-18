@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Hold the toggle hotkey for one second to open the in-game editor. Drag the
+- Hold the toggle hotkey for half a second to open the in-game editor. Drag the
   preview icon, adjust placement, sound and range, then apply or cancel changes.
   A short tap still toggles the HUD and sound.
 - Switch logging modes during play, copy the active log or open its folder from

@@ -240,7 +240,7 @@ detail::ToggleGesture::sample(HotkeyActions presses, ToggleInput input, Clock::t
   if (!started_) {
     return {};
   }
-  if (now - *started_ >= std::chrono::seconds(1)) {
+  if (now - *started_ >= std::chrono::milliseconds(500)) {
     started_.reset();
     consumed_ = key_.held();
     return {.editor = true};

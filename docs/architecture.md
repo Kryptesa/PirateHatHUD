@@ -140,7 +140,7 @@ in the same task, including any constraints passed to delegated agents.
   Registrations and atom IDs are released on focus loss and during application
   cleanup on that same thread, including exceptional exits.
   With the editor available, registered or polled presses arm the same timed
-  gesture. A short release toggles presentation. A one-second hold opens or
+  gesture. A short release toggles presentation. A 500 ms hold opens or
   closes the editor and consumes the release. Mouse1 belongs to the editor
   while its window is active. Without graphics, switching stays immediate.
 - `platform/editor_config` compares changed draft fields against the open-time

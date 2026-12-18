@@ -66,16 +66,16 @@ int main() {
     const HotkeyActions press{.toggle = registered};
     input.key_state = held;
     CHECK(quiet(gesture.sample(press, input, t)));
-    CHECK(quiet(gesture.sample(press, input, t + 900ms)));
+    CHECK(quiet(gesture.sample(press, input, t + 400ms)));
     input.key_state = 0;
-    const auto tap = gesture.sample({}, input, t + 999ms);
+    const auto tap = gesture.sample({}, input, t + 499ms);
     CHECK(tap.toggle && !tap.editor);
     CHECK(quiet(gesture.sample({}, input, t + 1s)));
 
     input.key_state = held;
     CHECK(quiet(gesture.sample(press, input, t + 2s)));
-    CHECK(quiet(gesture.sample(press, input, t + 2999ms)));
-    const auto open = gesture.sample({}, input, t + 3s);
+    CHECK(quiet(gesture.sample(press, input, t + 2499ms)));
+    const auto open = gesture.sample({}, input, t + 2500ms);
     CHECK(open.editor && !open.toggle);
     input.editor_open = true;
     CHECK(quiet(gesture.sample(press, input, t + 4s)));
@@ -83,7 +83,7 @@ int main() {
     CHECK(quiet(gesture.sample({}, input, t + 5s)));
     input.key_state = held;
     CHECK(quiet(gesture.sample(press, input, t + 6s)));
-    CHECK(gesture.sample({}, input, t + 7s).editor);
+    CHECK(gesture.sample({}, input, t + 6500ms).editor);
     input.editor_open = false;
     input.key_state = 0;
     CHECK(quiet(gesture.sample({}, input, t + 8s)));
