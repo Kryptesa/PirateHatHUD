@@ -476,6 +476,42 @@ rejections or copy failures. The player subsequently confirmed normal operation.
 The quiet sample did not exercise urgent scheduling or measure frame times,
 background CPU or physical key-down to first visible editor frame.
 
+#### Editor and route session, 2026-12-18
+
+Release `8ed08fb` (source `60dda171095a71c6`), game 1.0.0.4090, i7-12700KF,
+RTX 5080, 2560×1440 HDR10, debug logging. The session predates the square Close
+button. Local logs were `PirateHatHUD_2026-12-18_15-49-28-625.log` and
+`CrimsonRoute-20261218-224929-509.log`. A startup `ResizeBuffers` call returned
+`0x80070057` before the HUD selected the swapchain and initialized. The same
+error appeared in the two previous runs. Its cause remains unconfirmed.
+
+Use the 71 complete P3b windows ending from 15:51:11.403 through 15:57:01.997
+UTC, after the first visible minimap and before leaving the world. The sample
+includes menu transitions, editing, a route, idle time and concurrent local
+build activity. Focus was not tracked continuously.
+
+| Metric | Measurement |
+| --- | ---: |
+| Sum of worker kernel and user time / elapsed time | 8.7342 s / 355.207 s |
+| Mean CPU share of one logical processor | 2.46% |
+| Highest five-second CPU share | 4.37% |
+| Input turns / routine UI samples per second | 178.3 / 19.2 |
+| Urgent samples / total UI samples | 40 / 6,858 |
+| Maximum observed input gap | 34.60 ms |
+| Cold queries / rejected reads / copy failures | 0 / 0 / 0 |
+
+The original 90.045 s excerpt averaged 2.43%. The longer sample uses the
+same ratio of sums from `GetThreadTimes`. It excludes work on render and
+other threads. It cannot establish an FPS delta or a regression against
+the earlier quiet 1.81% run. Two windows had input gaps above 25 ms.
+Window maxima do not give a per-turn percentile.
+
+Eight F9 holds produced eight editor openings. From hotkey dequeue to first
+recorded RmlUi commands took 519–540 ms. Adding the logged coarse Windows
+message age gives an estimated 504–538 ms to the open log and 519–555 ms
+to the first recorded commands, including the 500 ms hold. Display latency,
+background cost and matched frame times remain unmeasured.
+
 ### P3c. Remove idle reads where the consumer supplies a trigger (deferred)
 
 - Ask for a volume sample when a detection could notify, including the first

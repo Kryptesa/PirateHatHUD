@@ -6,7 +6,16 @@ Target a single upgrade from 1.2.12 with the Gilded + Glass RmlUi editor,
 live settings and P3b. Keep existing INI keys, defaults and user overrides.
 Change the packaged version and release notes together at release time.
 
+[Validate the release candidate](#200-validation) on EXE 1.0.0.4090,
+then [prepare the release draft](#release-preparation). The final close-button
+change has passed WARP and still needs an in-game check.
+
 ### Game update research
+
+Resume the cross-build experiments after the next game patch. The 2.0.0
+candidate keeps the verified runtime paths. Support for unknown builds is
+outside this release. If a patch lands before release, recheck compatibility
+on the new EXE before claiming support.
 
 - [x] **R0 — Baseline.** [Mask the EXE fingerprint](docs/hat-update-research.md).
   The 4090 instruction pair survived. The chart lookup failed and the default
@@ -44,10 +53,11 @@ radius path. Research alone does not enable writes on unknown builds.
 
 ## Observer CPU and input latency — P3b validated in gameplay
 
-Keep P3b for 2.0.0. The worker used 1.81% of one logical processor during
-focused gameplay, below the 5% target. Next, complete [release validation](#200-validation)
-and the compatibility checks below. See the [observer audit](docs/observer-audit.md)
-for measurements, experimental schedules and rollback criteria.
+Keep P3b for 2.0.0. The worker averaged 1.81% of one logical processor in the
+quiet sample and 2.46% in the mixed editor and route session. Both are below
+the 5% gameplay target. The two runs had different workloads. See the
+[observer audit](docs/observer-audit.md#editor-and-route-session-2026-12-18)
+for sampling limits and the remaining performance checks.
 
 ### Completed work
 
@@ -82,9 +92,14 @@ for measurements, experimental schedules and rollback criteria.
 
 ### Before release
 
-- [ ] Repeat matched foreground routes and measure background CPU, frame times
-  and hold-to-open latency against the editor baseline. Include a separate
-  1.2.12 control for gameplay. Check loading, UI replacement and layout recovery.
+- [x] Measure the worker with CrimsonRoute and editor activity. Capture all
+  eight holds and check for read failures and missed editor openings.
+- [ ] Compare three matched 60-second routes per build, including a 1.2.12
+  gameplay control. Record frame times, 1% lows, process CPU and separate
+  idle/background worker CPU. Repeat without a concurrent build.
+- [ ] Measure at least 20 holds on the editor builds. Check the 550 ms p95
+  opening target and the 25 ms p99 input gap target with individual samples.
+  Five-second maxima alone cannot establish p99. Check loading and UI recovery.
 - [x] Run the two-cache scanner regression and the first
   [route compatibility checks](docs/route-mod-compatibility.md) on EXE 1.0.0.4090.
   CrimsonRoute 9.6.1 with Crimson Mod Menu 1.6.1 passed both maps and F9.
@@ -92,8 +107,14 @@ for measurements, experimental schedules and rollback criteria.
 - [x] Load PirateHatHUD before Crimson Mod Menu and CrimsonRoute. Stop the HUD
   in game and verify that the worker exits, F9 stops opening the editor and a
   new route appears on both maps. The DLL stays mapped for hook safety.
+- [x] Recheck CrimsonRoute after the review fixes. It computed 88 points and
+  reported the minimap drawable. Both mods received F9. CrimsonRoute rejected
+  AutoMove because it was disabled.
+
+### Independent compatibility follow-ups
+
 - [ ] Repeat the WaypointRoute comparison when it can draw a route on its own.
-  Manual resize and game exit with CrimsonRoute are optional follow-ups.
+  Revisit treasure alerts and editor input with a working baseline.
 
 ### Deferred experiments
 
@@ -234,11 +255,15 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 - [x] Share the preview panel and styles. Keep the existing DX12 queue, input
   session, HUD icon and ImGui fallback. Embed the document and UI dependencies.
 - [x] Exercise WARP resize, fenced submissions, panel readback and editing.
-- [ ] Check ReShade and frame generation with the same settings as the baseline.
-  Revisit normal treasure alerts and editor input when WaypointRoute has a
-  working baseline.
+- [x] Resolve the ten review findings in `a6136e9`, `2f42aeb`, `d20238d`
+  and `8ed08fb`. Cover renderer lifetime, menu publication, editor input,
+  hotkeys, settings persistence, preview overlap, mute and package licenses.
+- [x] Make Close square and prevent header drags on button press in `9401cd6`.
+  Verify the 40 px target at 125% density with the DX12 WARP test.
 
 ## 2.0.0 validation
+
+### Completed checks
 
 - [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
 - [x] Build Release, check formatting and architecture and run all 34 tests after stages 6–8.
@@ -246,18 +271,43 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 - [x] Exercise ImGui controls, drag placement, numeric edits, scrolling, focus loss
   and input cleanup. Inspect WARP output at 720p and 1080p and exercise fenced
   atlas uploads in SDR, scRGB and HDR10 with the GPU queue held.
-- [ ] Check that the preview icon, gold frame and cursor move together during
-  fast and slow drags at high frame rates. Check the final position on release.
-- [ ] In game, test short taps, sustained holds, rebinding, empty bindings and focus loss.
-  Check cursor recovery, scrolling at 720p, drag positioning and Apply/Cancel/Reset.
-- [ ] Verify all three logging modes, preservation of INI-only levels, clipboard
-  contents before and after rotation, and opening the correct folder in game.
-- [ ] Verify normal treasure detection, `force_show=1`, menu and minimap transitions,
-  F9 toggle and F10 shutdown in game.
-- [ ] Check visible icon placement and live scale changes in SDR and HDR in game.
-- [ ] Check sound suppression and recovery, live INI edits, and radius restoration
-  on shutdown when the override is enabled and still owned.
-- [ ] Record the game version, graphics settings, relevant logs and outstanding checks.
+- [x] Run the post-review build `8ed08fb` on 1.0.0.4090 at 2560×1440 HDR10
+  with CrimsonRoute. Confirm F9 holds, RmlUi rendering, three Apply actions,
+  menu/minimap transitions, treasure state changes and a live radius change
+  from 150 m to 15 m. The final INI has 100% scale. This session does not
+  establish that 175% survived a restart.
+- [x] Pass 36 research tests after review. Rebuild Release after the Close fix,
+  check formatting and architecture, pass 35/35 CTest cases and package the ZIP.
+
+### Remaining in-game checks
+
+- [ ] **Editor.** Install the candidate with the Close fix. Check hover, click,
+  title dragging, short taps, rebinding, disabled bindings, focus loss and
+  cursor recovery. Try numeric entry followed immediately by Apply, reopen,
+  restart, Cancel and Reset. Scroll at 720p.
+- [ ] **Rendering.** Check fast and slow icon drags, frame alignment, release
+  position and live scale in SDR and HDR. Cover panel overlap, ReShade and
+  frame generation with baseline settings. Check the startup resize error
+  against the control and verify normal rendering after resize.
+- [ ] **Gameplay and shutdown.** Verify normal alerts, `force_show=1`, hidden
+  minimap suppression, sound mute and recovery, manual INI edits and radius
+  restoration on stop. Test a configured unload binding separately. Leave
+  the player's disabled unload setting intact. Exit normally with the editor
+  both open and closed in separate launches.
+- [ ] **Diagnostics.** Verify all three modes, INI-only levels, clipboard
+  contents across log rotation and the log folder action.
+- [ ] **Performance.** Complete the [matched runs](#before-release). Record
+  game and graphics settings, logs and remaining limitations.
+
+### Release preparation
+
+- [ ] Update `CMakeLists.txt`, `README.md`, `CHANGELOG.md` and `release_notes.md`
+  together. Explain the F9 overlap with CrimsonRoute AutoMove, upgrade behavior
+  and verified game versions. Keep WaypointRoute compatibility unconfirmed.
+- [ ] Rebuild and validate the versioned package, licenses and release metadata.
+  Follow the [release procedure](docs/releases.md) for `Release 2.0.0`,
+  annotated tag `v2.0.0` and the **Prepare release** workflow. Verify the draft
+  and its ZIP before any publication.
 
 ## Deferred feature — Custom icons and notification sounds
 
