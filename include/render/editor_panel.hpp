@@ -20,6 +20,6 @@ private:
   bool diagnostics_ = false;
   std::optional<EditorMessage> message_;
 
-  void drag_icon(ImVec2 panel_size);
+  bool drag_icon(ImVec2 panel_size);
 };
 } // namespace phi::render

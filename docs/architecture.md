@@ -143,8 +143,10 @@ in the same task, including any constraints passed to delegated agents.
   `include/app/` and `src/app/` as application internals. `app/diagnostics` reports
   the environment, settings and loaded graphics modules. `main.cpp` starts the
   worker and unloads only when the application explicitly permits it.
-  App maps settings to a renderer-owned draft. Only preview geometry flows
-  into the DX12 snapshot. Test playback bypasses the notification cooldown.
+  App maps settings to a renderer-owned draft and publishes the live HUD independently.
+  After processing input the renderer applies preview visibility and geometry to a
+  frame-local copy for SDR and HDR. Dragging never waits for the application poll.
+  Test playback bypasses the notification cooldown.
   Explorer suspends the draft and its baseline for the next editor session.
 
 ## Renderer internals

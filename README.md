@@ -40,7 +40,8 @@ A quick tap toggles the HUD and sound on release. Holding the key keeps the
 toggle state intact, even if the HUD is currently off. A custom combination
 such as Ctrl+K works the same way. An empty binding disables both gestures.
 
-- Drag the title bar to move the panel. Drag the preview icon or click a
+- Drag the title bar to move the panel. Gold corners mark the preview icon.
+  Hover to see its draggable border. Drag the icon or click a
   number, type a value and press Enter. Negative Y anchors to the bottom.
   Scroll inside the panel to reach the lower sections on smaller screens.
 - Preview is temporary and leaves `force_show` alone. Test Sound uses the

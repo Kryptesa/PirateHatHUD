@@ -224,7 +224,9 @@ int main() {
   CHECK(log_count("DX12 first overlay frame begin") == 1);
   CHECK(log_count("DX12 first overlay submission begin") == 1);
   CHECK(log_count("DX12 render color space=") == 1);
-  CHECK(editor.available() && editor.show({}));
+  EditorValues initial;
+  initial.preview.visible = true;
+  CHECK(editor.available() && editor.show(initial));
   CHECK(editor.active() && editor_input::focused());
   CHECK(renderer.before_resize(swap.Get()));
   result = swap->ResizeBuffers(3, 1280, 720, DXGI_FORMAT_R16G16B16A16_FLOAT, 0);
@@ -261,6 +263,35 @@ int main() {
     CHECK(ImGui::GetDrawData()->TotalVtxCount > 100);
     CHECK(editor.poll() == EditorAction::none);
   }
+  // No application poll or new HUD snapshot between frames, even with the mod off.
+  // The actual SDR image command must already follow the current mouse position.
+  auto& io = ImGui::GetIO();
+  const auto draw_at = [&](float mouse_x, float mouse_y) {
+    io.AddMousePosEvent(mouse_x, mouse_y);
+    if (!renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)) {
+      return false;
+    }
+    for (const auto* list : ImGui::GetDrawData()->CmdLists) {
+      for (const auto& cmd : list->CmdBuffer) {
+        if (cmd.ElemCount == 6 && !cmd.TexRef._TexData) {
+          const auto& vertex = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset]];
+          return vertex.pos.x == mouse_x - 20 && vertex.pos.y == mouse_y - 20;
+        }
+      }
+    }
+    return false;
+  };
+  CHECK(draw_at(370, 374));
+  io.AddMouseButtonEvent(0, true);
+  CHECK(draw_at(370, 374));
+  for (int step = 1; step <= 8; ++step) {
+    CHECK(draw_at(370.f + step, 374.f - step));
+  }
+  CHECK(editor.values().preview.x == 350);
+  io.AddMouseButtonEvent(0, false);
+  CHECK(draw_at(378, 366));
+  CHECK(editor.poll() == EditorAction::none);
+  CHECK(editor.values().preview.x == 358 && editor.values().preview.y == -318);
   editor.close();
   CHECK(!editor_input::focused());
   CHECK(renderer.before_resize(swap.Get()));

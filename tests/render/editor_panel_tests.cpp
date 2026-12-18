@@ -37,6 +37,15 @@ struct Fixture {
     return action;
   }
 
+  bool frame_has_color(ImU32 color) const {
+    for (const auto& vertex : ImGui::GetBackgroundDrawList()->VtxBuffer) {
+      if (vertex.col == color) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void display(ImVec2 size, ImVec2 top_left) {
     origin = top_left;
     io.DisplaySize = size;
@@ -92,16 +101,29 @@ int main() {
   }
 
   // Icon dragging uses display pixels, including the original bottom anchor.
+  constexpr auto gold = IM_COL32(231, 192, 124, 255);
+  constexpr auto bright = IM_COL32(255, 218, 147, 255);
+  CHECK(ui.frame_has_color(gold));
   ui.io.AddMousePosEvent(370, 734);
   ui.frame();
+  CHECK(ui.frame_has_color(gold) && ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeAll);
   ui.button(true);
   ui.io.AddMousePosEvent(400, 724);
   ui.frame();
   CHECK(hud.x == 380 && hud.y == -320);
+  CHECK(ui.frame_has_color(bright));
   ui.io.AddMousePosEvent(420, 1079);
   ui.frame();
   ui.button(false);
   CHECK(hud.x == 400 && hud.y == -1);
+  CHECK(!ui.frame_has_color(bright));
+  ui.io.AddMousePosEvent(420, 1040);
+  ui.frame();
+  ui.button(true);
+  ui.io.AddMousePosEvent(437, 1026);
+  ui.button(false);
+  CHECK(hud.x == 417 && hud.y == -15);
+  hud.x = 400;
   hud.y = 25;
   ui.io.AddMousePosEvent(420, 45);
   ui.frame();
@@ -143,6 +165,7 @@ int main() {
   CHECK(values.delay_ms == 60000);
   ui.click(300, 306);
   CHECK(!hud.visible);
+  CHECK(ImGui::GetBackgroundDrawList()->VtxBuffer.empty());
 
   // Disabled features keep the startup values even on reset.
   values.radius = 19;

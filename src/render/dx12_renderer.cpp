@@ -258,7 +258,7 @@ bool Dx12Renderer::replace_swapchain(
 
 bool Dx12Renderer::render(
   IDXGISwapChain* target_swap,
-  const HudState& hud,
+  const HudState& snapshot,
   DXGI_COLOR_SPACE_TYPE color_space
 ) {
   if (!ready() || this->swap != target_swap || !queue || untracked_submission) {
@@ -309,7 +309,7 @@ bool Dx12Renderer::render(
         static_cast<unsigned long long>(busy_skips),
         static_cast<unsigned long long>(required),
         static_cast<unsigned long long>(fence->GetCompletedValue()),
-        hud.visible ? "yes" : "no"
+        snapshot.visible ? "yes" : "no"
       );
       log(LogLevel::debug, message);
       next_busy_log = now + 5000;
@@ -370,11 +370,13 @@ bool Dx12Renderer::render(
   ImGui::NewFrame();
   const auto* original_atlas = io.Fonts->TexData;
 
+  // The cursor, preview and both icon paths must use the same frame's input.
+  auto hud = snapshot;
+  const bool editing = draw_editor(window, hud);
   if (!hdr) {
     draw_hud(hud, icon_gpu);
   }
 
-  const bool editing = draw_editor(window);
   ImGui::Render();
   auto* draw_data = ImGui::GetDrawData();
 

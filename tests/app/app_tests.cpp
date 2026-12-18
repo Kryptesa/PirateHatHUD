@@ -799,7 +799,7 @@ int main() {
     };
   };
 
-  // Preview works while toggled off. Every cancel path restores the previous HUD.
+  // The renderer owns the preview. Neither dragging nor cancellation changes the live HUD.
   enum class Dismiss { button, escape, hold };
   for (const auto dismiss : {Dismiss::button, Dismiss::escape, Dismiss::hold}) {
     open_editor();
@@ -816,9 +816,7 @@ int main() {
     CHECK(scenario.initial_editor.preview.visible);
     CHECK(scenario.initial_editor.volume == 100 && scenario.initial_editor.sound_available);
     CHECK(!scenario.initial_editor.radius_available);
-    CHECK(
-      scenario.hud_publications == HudPublications({{0, false}, {1, true}, {2, true}, {3, false}})
-    );
+    CHECK(scenario.hud_publications == HudPublications({{0, false}}));
     CHECK(scenario.hud == phi::HudState{});
     CHECK(!has("save_editor") && !has("set_log_level") && !has("sound_play"));
     CHECK(!scenario.editor_open && before("editor_close", "overlay_stop"));

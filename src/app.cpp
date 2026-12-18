@@ -271,11 +271,7 @@ private:
   }
 
   void publish_hud() {
-    auto hud = indicator_.hud_state(enabled_);
-    if (editor_.active()) {
-      const auto& preview = editor_.values().preview;
-      hud = {preview.visible || hud.visible, preview.x, preview.y, preview.scale};
-    }
+    const auto hud = indicator_.hud_state(enabled_);
     if (last_hud_ != hud) {
       set_overlay_hud(hud);
       last_hud_ = hud;

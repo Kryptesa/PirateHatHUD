@@ -131,6 +131,8 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 - [x] Exercise ImGui controls, drag placement, numeric edits, scrolling, focus loss
   and input cleanup. Inspect WARP output at 720p and 1080p and exercise fenced
   atlas uploads in SDR, scRGB and HDR10 with the GPU queue held.
+- [ ] Check that the preview icon, gold frame and cursor move together during
+  fast and slow drags at high frame rates. Check the final position on release.
 - [ ] In game, test short taps, sustained holds, rebinding, empty bindings and focus loss.
   Check cursor recovery, scrolling at 720p, drag positioning and Apply/Cancel/Reset.
 - [ ] Verify all three logging modes, preservation of INI-only levels, clipboard

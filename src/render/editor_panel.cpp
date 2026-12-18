@@ -25,6 +25,30 @@ constexpr auto kDark = IM_COL32(13, 18, 20, 255);
 constexpr auto kBody = IM_COL32(21, 27, 30, 255);
 constexpr auto kHover = IM_COL32(49, 45, 37, 255);
 constexpr auto kMuted = IM_COL32(132, 133, 127, 255);
+constexpr float kIconPadding = 8.f;
+
+void draw_icon_frame(const IconRect& icon, bool hovered, bool dragging) {
+  const ImVec2 min{icon.left - kIconPadding, icon.top - kIconPadding};
+  const ImVec2 max{icon.right + kIconPadding, icon.bottom + kIconPadding};
+  auto* draw = ImGui::GetBackgroundDrawList();
+  const auto shadow = IM_COL32(8, 10, 12, 210);
+  if (hovered || dragging) {
+    const float width = dragging ? 3.f : 2.f;
+    draw->AddRect(min, max, shadow, 2.f, width + 2);
+    draw->AddRect(min, max, dragging ? kBright : kGold, 2.f, width);
+    return;
+  }
+
+  // Quiet corner marks keep the preview readable on both light and dark scenery.
+  for (const float x : {min.x, max.x}) {
+    for (const float y : {min.y, max.y}) {
+      const ImVec2 corner[] =
+        {{x + (x == min.x ? 8.f : -8.f), y}, {x, y}, {x, y + (y == min.y ? 8.f : -8.f)}};
+      draw->AddPolyline(corner, 3, shadow, 4.f, ImDrawFlags_None);
+      draw->AddPolyline(corner, 3, kGold, 2.f, ImDrawFlags_None);
+    }
+  }
+}
 
 float panel_scale(ImVec2 display) {
   // A finite set of sizes bounds the font atlas even during continuous resize.
@@ -360,20 +384,23 @@ void footer(
 }
 } // namespace
 
-void EditorPanel::drag_icon(ImVec2 panel_size) {
+bool EditorPanel::drag_icon(ImVec2 panel_size) {
   auto& hud = values.preview;
   const auto mouse = ImGui::GetIO().MousePos;
+  if (!hud.visible || !ImGui::IsMousePosValid()) {
+    dragging_icon_ = false;
+    return false;
+  }
   const auto icon = icon_rect(hud, display_.y);
   const bool over_panel = mouse.x >= position_.x &&
     mouse.x < position_.x + panel_size.x &&
     mouse.y >= position_.y &&
     mouse.y < position_.y + panel_size.y;
-  const bool over_icon = hud.visible &&
-    !over_panel &&
-    mouse.x >= icon.left - 8 &&
-    mouse.x <= icon.right + 8 &&
-    mouse.y >= icon.top - 8 &&
-    mouse.y <= icon.bottom + 8;
+  const bool over_icon = !over_panel &&
+    mouse.x >= icon.left - kIconPadding &&
+    mouse.x <= icon.right + kIconPadding &&
+    mouse.y >= icon.top - kIconPadding &&
+    mouse.y <= icon.bottom + kIconPadding;
 
   if (over_icon && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     dragging_icon_ = true;
@@ -382,18 +409,18 @@ void EditorPanel::drag_icon(ImVec2 panel_size) {
   if (over_icon || dragging_icon_) {
     ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
   }
-  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-    dragging_icon_ = false;
+  if (!dragging_icon_) {
+    return over_icon;
   }
-  if (!dragging_icon_ || !ImGui::IsMousePosValid()) {
-    return;
-  }
+  // A release can carry the last movement since the previous frame.
+  dragging_icon_ = ImGui::IsMouseDown(ImGuiMouseButton_Left);
   const auto side = std::ceil(icon.right - icon.left);
   const float max_x = std::max(0.f, display_.x - side);
   const float max_y = std::max(1.f, display_.y - side);
   const float y = std::round(mouse.y - icon_offset_.y);
   hud.x = static_cast<int>(std::clamp(std::round(mouse.x - icon_offset_.x), 0.f, max_x));
   hud.y = static_cast<int>(hud.y < 0 ? std::clamp(y, -max_y, -1.f) : std::clamp(y, 0.f, max_y));
+  return !over_panel;
 }
 
 EditorAction EditorPanel::draw() {
@@ -418,7 +445,7 @@ EditorAction EditorPanel::draw() {
   if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     message_.reset();
   }
-  drag_icon(size);
+  const bool icon_hovered = drag_icon(size);
 
   ImGui::PushFont(nullptr, 16 * scale);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
@@ -462,6 +489,9 @@ EditorAction EditorPanel::draw() {
     footer(panel, bottom, values, message_, action);
   }
   ImGui::End();
+  if (values.preview.visible) {
+    draw_icon_frame(icon_rect(values.preview, display_.y), icon_hovered, dragging_icon_);
+  }
   ImGui::PopItemFlag();
   ImGui::PopStyleColor(7);
   ImGui::PopStyleVar(4);
