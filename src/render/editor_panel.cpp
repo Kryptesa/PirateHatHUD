@@ -275,12 +275,13 @@ struct Canvas {
       changed = true;
     }
     const auto color = enabled ? (ImGui::IsItemHovered() ? kBright : kGold) : kMuted;
-    const auto fraction = (static_cast<float>(value) - min) / (max - min);
-    const float filled = length * std::clamp(fraction, 0.f, 1.f);
-    box(start, y + 45, length, 4, IM_COL32(81, 80, 68, 255));
-    box(start, y + 45, filled, 4, color);
-    diamond(start + filled, y + 47, 10, kDark);
-    diamond(start + filled, y + 47, 8, color);
+    const auto fraction = std::clamp((static_cast<float>(value) - min) / (max - min), 0.f, 1.f);
+    // The line spans the full row. Only the diamond's travel is inset.
+    box(kLeft, y + 45, kTrack, 4, IM_COL32(81, 80, 68, 255));
+    box(kLeft, y + 45, kTrack * fraction, 4, color);
+    const float center = start + length * fraction;
+    diamond(center, y + 47, 10, kDark);
+    diamond(center, y + 47, 8, color);
     ImGui::EndDisabled();
     ImGui::PopID();
     return changed;

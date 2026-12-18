@@ -172,11 +172,14 @@ int main() {
   ui.move(30, 213);
   ui.button(true);
   CHECK(hud.scale == .25f);
+  constexpr auto track = IM_COL32(81, 80, 68, 255);
+  CHECK(ui.has_fill(track, 29, 211, 324, 4));
   ui.move(367, 232);
   CHECK(hud.scale == 4);
   ui.button(false);
   ui.move(30, 213);
   CHECK(hud.scale == 4);
+  CHECK(ui.has_fill(bright, 29, 211, 324, 4));
   ui.enter(288, 181, "125");
   CHECK(hud.scale == 1.25f);
   ui.enter(288, 242, "62000");
@@ -213,6 +216,7 @@ int main() {
   constexpr auto border = IM_COL32(132, 112, 80, 255);
   constexpr auto hover = IM_COL32(49, 45, 37, 255);
   CHECK(ui.has_fill(border, 309, 208, 132, 1));
+  CHECK(ui.has_fill(track, 36, 264, 405, 5));
   CHECK(ui.has_fill(border, 440, 209, 1, 37));
   CHECK(ui.has_fill(hover, 309, 906, 132, 39));
   CHECK(ui.has_fill(bright, 309, 944, 132, 1));
