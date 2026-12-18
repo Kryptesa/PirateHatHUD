@@ -1,0 +1,11 @@
+static constexpr char kDocument[] =
+R"rml(<rml><head><title>Pirate Hat HUD</title><style>
+@base_style@
+)rml"
+R"rml(@looks@
+body { background-color: transparent; decorator: none; }
+#panel { max-height: 80%; }
+input:disabled, button:disabled { opacity: 0.55; }
+#toast { top: 16dp; left: 16dp; }
+</style></head><body class="classic gilded glass">)rml"
+R"rml(@panel@)rml";

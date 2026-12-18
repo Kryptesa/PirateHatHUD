@@ -104,6 +104,7 @@ WaitResult Dx12Renderer::wait_all() {
 }
 
 void Dx12Renderer::release_buffers() {
+  rml_editor_.release_gpu();
   for (auto& frame : frames) {
     frame.buffer.Reset();
   }

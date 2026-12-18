@@ -94,7 +94,7 @@
             <div class="row"><span>Detection range</span><div class="value"><input id="radius" type="text" maxlength="7"/><span>m</span></div></div>
             <input id="radius-bar" type="range" min="1" max="1000" step="1"/>
           </div>
-          <div class="hint">Applied independently of the HUD</div>
+          <div class="hint" id="range-hint">Applied independently of the HUD</div>
         </div>
         <button id="diagnostics"><div id="arrow"/><span>Diagnostics</span><span id="mode">Normal</span></button>
         <div id="details">

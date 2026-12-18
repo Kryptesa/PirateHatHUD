@@ -2,6 +2,7 @@
 #include "render/editor_frame.hpp"
 #include "render/editor_input.hpp"
 #include "render/editor_panel.hpp"
+#include "render/rml_editor.hpp"
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -136,7 +137,13 @@ void detach_editor(HWND window) noexcept {
   }
 }
 
-bool draw_editor(HWND window, HudState& hud) {
+bool draw_editor(
+  HWND window,
+  HudState& hud,
+  RmlEditor& editor,
+  const EditorTarget& target,
+  bool& use_rml
+) {
   // Only the renderer touches panel state. A quick close/reopen between frames
   // must still replace the previous draft and any in-progress drag.
   static EditorPanel panel;
@@ -159,7 +166,11 @@ bool draw_editor(HWND window, HudState& hud) {
   if (message) {
     panel.feedback(*message);
   }
-  const auto action = panel.draw();
+  EditorAction action{};
+  use_rml = editor.draw(panel, generation, target, action);
+  if (!use_rml) {
+    action = panel.draw();
+  }
   const auto& preview = panel.values.preview;
   hud = {preview.visible || hud.visible, preview.x, preview.y, preview.scale};
   const std::lock_guard lock(state.mutex);

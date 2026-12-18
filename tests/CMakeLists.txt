@@ -161,7 +161,7 @@ set(PHI_RENDER_TEST_SOURCES
 add_executable(resize_tests render/resize_tests.cpp ${PHI_RENDER_TEST_SOURCES})
 target_include_directories(resize_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(resize_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(resize_tests PRIVATE imgui_static d3d12 dxgi d3dcompiler)
+target_link_libraries(resize_tests PRIVATE rml_editor imgui_static d3d12 dxgi d3dcompiler)
 add_test(NAME resize_tests COMMAND resize_tests)
 
 add_executable(dxgi_lifecycle_tests render/dxgi_lifecycle_tests.cpp
@@ -173,7 +173,7 @@ add_executable(dxgi_lifecycle_tests render/dxgi_lifecycle_tests.cpp
   "${PROJECT_SOURCE_DIR}/src/render/dxgi_diagnostics.cpp")
 target_include_directories(dxgi_lifecycle_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(dxgi_lifecycle_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(dxgi_lifecycle_tests PRIVATE imgui_static safetyhook d3d12 dxgi d3dcompiler)
+target_link_libraries(dxgi_lifecycle_tests PRIVATE rml_editor imgui_static safetyhook d3d12 dxgi d3dcompiler)
 add_test(NAME dxgi_lifecycle_tests COMMAND dxgi_lifecycle_tests)
 
 add_executable(present_tests render/present_tests.cpp
@@ -185,7 +185,7 @@ add_executable(present_tests render/present_tests.cpp
   "${PROJECT_SOURCE_DIR}/src/render/dxgi_diagnostics.cpp")
 target_include_directories(present_tests PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(present_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(present_tests PRIVATE imgui_static safetyhook d3d12 dxgi d3dcompiler)
+target_link_libraries(present_tests PRIVATE rml_editor imgui_static safetyhook d3d12 dxgi d3dcompiler)
 add_test(NAME present_tests COMMAND present_tests)
 
 add_executable(render_wait_tests render/render_wait_tests.cpp)

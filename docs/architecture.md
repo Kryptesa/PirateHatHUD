@@ -14,15 +14,17 @@ only explicitly documented interfaces are intended for library consumers.
 | `scanner` (`pattern_scan`) | Its own header | Windows, standard library |
 | `game` / `game_observers` | Its own headers, `core`, scanner | Windows, SafetyHook |
 | `features` / `treasure_indicator` | Its own headers, `game/observer_state.hpp`, `render/hud_state.hpp` | Standard library |
-| `render` | Its own headers, including `HudState`, `core` | Windows, DX12/DXGI, D3DCompiler, WIC, ImGui, SafetyHook for graphics hooks |
+| `render` | Its own headers, including `HudState`, `core` | Windows, DX12/DXGI, D3DCompiler, WIC, ImGui, RmlUi Core with FreeType, SafetyHook for graphics hooks |
 | `overlay` facade | Its own header, `render`, `core` | Standard library |
 | `platform` | Its own headers, `core` | Standard library, Windows |
 | `app` and DLL entry | All production modules for composition | Windows, standard library |
 | `preview` (standalone) | Its own headers, `render/icon_rect.hpp`, `platform/wave_pcm.hpp` | RmlUi, FreeType, Win32, DX11 |
 
 The optional [RmlUi preview](../preview/README.md) has its own CMake project.
-Production modules cannot include preview headers or RmlUi. The preview shares
-only icon geometry and PCM utilities. It has no access to game observers, hooks or INI.
+Production modules cannot include preview headers or RmlUi platform backends.
+Only production rendering can use RmlUi Core. The ASI embeds the panel markup
+and styles from the preview at build time. The standalone preview shares icon
+geometry and PCM utilities. It has no access to game observers, hooks or INI.
 
 `game/observer_state.hpp` contains the shared state/event values and observer stop
 result, independent of observer objects, Windows and SafetyHook. Features consume
@@ -207,13 +209,18 @@ library API:
 - `editor` and `editor_frame` exchange value snapshots and actions between the
   application and renderer. A session generation rejects stale edits. A pending
   action retains its draft until the application consumes it. Window calls,
-  ImGui drawing and application work run outside the exchange lock. A renderer
+  UI drawing and application work run outside the exchange lock. A renderer
   fault, shutdown or two seconds without a successful submission ends editing.
-- `editor_panel` draws a movable ImGui panel, scrollable settings and anchored
-  actions inside the existing DX12 frame. The application reads the system
-  font before installing hooks. Only the renderer touches ImGui. In HDR,
-  `editor_color` converts the panel colors to linear scRGB (80 nit white) or
-  Rec.2020/ST.2084 (203 nit white) before drawing over the icon.
+- `rml_editor` owns the embedded Gilded + Glass document. The owner thread
+  loads fonts and prepares shaders before hook installation. The renderer
+  forwards the existing input session to RmlUi while editing. `editor_panel`
+  shares preview dragging, reset and messages and provides the ImGui fallback.
+  Clean shutdown destroys the context after callbacks and GPU work drain.
+- `rml_backend` records only into the HUD command list. Geometry, gradients and
+  glyphs use an upload buffer per fenced submission slot. One queue orders
+  copies of the panel rectangle and samples of that texture for the glass blur.
+  The backend adds no queue, swapchain, window hook or wait. It converts UI
+  colors to scRGB or HDR10 in the pixel shader. `editor_color` handles ImGui.
 - `editor_input` attaches a temporary subclass to the existing game window.
   A thread-local window hook installs it on the owning UI thread through a
   bounded message exchange. The subclass queues input edges and tracks cursor
@@ -267,7 +274,7 @@ resize wait for the latest ordered submission with a bounded deadline; unresolve
 submissions retain their resources. Device loss stops drawing. Retaining backbuffer
 references can prevent ResizeBuffers from succeeding.
 
-The renderer accepts the prepared icon and the current ImGui font atlas only.
+The ImGui path accepts the prepared icon and the current ImGui font atlas only.
 It rejects callbacks and foreign texture handles before bypassing the backend's
 unbounded texture-upload wait. `font_texture` records uploads on the same command
 list as the HUD and shares an immutable texture across unchanged frames. Each

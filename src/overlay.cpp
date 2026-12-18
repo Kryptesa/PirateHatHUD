@@ -66,6 +66,9 @@ OverlayStopResult stop_overlay() noexcept {
     // deliberately survives the application and static destruction until process exit.
     (void)g_renderer.release();
     g_stop_result.module_must_remain_loaded = true;
+  } else {
+    // Shut down RmlUi on the owner thread before DLL static destruction.
+    g_renderer.reset();
   }
 
   g_started = false;

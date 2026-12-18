@@ -31,7 +31,11 @@ bool Dx12Renderer::prepare_shaders() {
       }
     }
   }
-  return hdr_bytecode_.prepare(logger_);
+  if (!hdr_bytecode_.prepare(logger_)) {
+    return false;
+  }
+  rml_editor_.prepare(logger_);
+  return true;
 }
 
 bool same_device(ID3D12CommandQueue* queue, ID3D12Device* device) {
@@ -376,7 +380,10 @@ bool Dx12Renderer::render(
 
   // The cursor, preview and both icon paths must use the same frame's input.
   auto hud = snapshot;
-  const bool editing = draw_editor(window, hud);
+  const EditorTarget
+    target{device.Get(), frame.buffer.Get(), static_cast<unsigned>(slot), color_space};
+  bool use_rml = false;
+  const bool editing = draw_editor(window, hud, rml_editor_, target, use_rml);
   if (!hdr) {
     draw_hud(hud, icon_gpu);
   }
@@ -458,6 +465,10 @@ bool Dx12Renderer::render(
     );
   }
 
+  if (use_rml) {
+    rml_editor_.record(list.Get(), target);
+    list->SetDescriptorHeaps(1, &srv);
+  }
   ExternalTextureDraw external_textures(*draw_data);
   ImGui_ImplDX12_RenderDrawData(draw_data, list.Get());
 

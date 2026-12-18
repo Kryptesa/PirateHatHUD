@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(PirateHatHUD VERSION 1.2.12 LANGUAGES CXX RC)
+project(PirateHatHUD VERSION 1.2.12 LANGUAGES C CXX RC)
 
 include(cmake/Architecture.cmake)
 add_custom_target(architecture-check ALL
@@ -29,7 +29,10 @@ file(GLOB_RECURSE PHI_BUILD_INPUTS CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/assets/*"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/*.cmake")
 list(FILTER PHI_BUILD_INPUTS EXCLUDE REGEX "/(src|include)/preview/")
-list(APPEND PHI_BUILD_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
+list(APPEND PHI_BUILD_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/editor.inc.in")
+list(APPEND PHI_BUILD_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/preview/editor.rml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/preview/theme.rcss" "${CMAKE_CURRENT_SOURCE_DIR}/preview/looks.rcss")
 list(SORT PHI_BUILD_INPUTS)
 set(PHI_BUILD_HASHES "")
 foreach(input IN LISTS PHI_BUILD_INPUTS)
@@ -51,6 +54,7 @@ FetchContent_Declare(safetyhook GIT_REPOSITORY https://github.com/cursey/safetyh
   GIT_TAG f44cc070a8340f2f26649553c49533475417304d)
 FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.92.9b)
 FetchContent_MakeAvailable(safetyhook imgui)
+include(cmake/RmlUi.cmake)
 get_target_property(PHI_ZYDIS_SOURCE_DIR Zydis SOURCE_DIR)
 
 add_library(imgui_static STATIC
@@ -76,6 +80,34 @@ add_library(treasure_indicator STATIC src/features/treasure_indicator.cpp src/fe
 target_include_directories(treasure_indicator PUBLIC include)
 target_compile_options(treasure_indicator PRIVATE /W4 /EHsc)
 
+# Embed only the editor. The preview scenes and toolbar are never loaded by the ASI.
+file(READ preview/editor.rml markup)
+file(READ preview/theme.rcss base_style)
+file(READ preview/looks.rcss looks)
+# Exclude alternate preview layouts. The DX12 adapter handles the glass backdrop
+# directly and does not provide RmlUi's optional offscreen shadow layers.
+string(FIND "${looks}" "/* A. Atlas */" first_layout)
+string(FIND "${looks}" "/* Original editor." accents)
+if(first_layout LESS 0 OR accents LESS first_layout)
+  message(FATAL_ERROR "Missing editor styles")
+endif()
+string(SUBSTRING "${looks}" 0 ${first_layout} shared_style)
+string(SUBSTRING "${looks}" ${accents} -1 accents_style)
+string(REGEX REPLACE "(box-shadow|backdrop-filter):[^;]*;" "" looks "${shared_style}${accents_style}")
+string(REGEX REPLACE "box-shadow:[^;]*;" "" base_style "${base_style}")
+string(FIND "${markup}" "<div id=\"panel\">" panel_start)
+if(panel_start LESS 0)
+  message(FATAL_ERROR "Missing settings panel")
+endif()
+string(SUBSTRING "${markup}" ${panel_start} -1 panel)
+configure_file(cmake/editor.inc.in generated/editor.inc @ONLY)
+add_library(rml_editor STATIC src/render/rml_editor.cpp src/render/rml_backend.cpp)
+target_compile_definitions(rml_editor PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_include_directories(rml_editor PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_compile_options(rml_editor PRIVATE /utf-8 /EHsc /W4)
+target_link_libraries(rml_editor PRIVATE RmlUi::Core imgui_static d3d12 d3dcompiler)
+phi_check_target(rml_editor RmlUi::Core imgui_static d3d12 d3dcompiler)
+
 add_library(PirateHatHUD SHARED "${CMAKE_CURRENT_BINARY_DIR}/generated/icon.rc"
   src/main.cpp src/app.cpp src/app/diagnostics.cpp src/overlay.cpp
   src/render/dxgi_hooks.cpp src/render/dxgi_probe.cpp src/render/dxgi_swapchains.cpp
@@ -90,7 +122,7 @@ target_compile_definitions(PirateHatHUD PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNI
   PHI_VERSION="${PROJECT_VERSION}")
 target_compile_options(PirateHatHUD PRIVATE /W4 /EHsc /utf-8)
 target_link_libraries(PirateHatHUD PRIVATE game_observers treasure_indicator safetyhook
-  imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 comctl32)
+  rml_editor imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 comctl32)
 set_target_properties(PirateHatHUD PROPERTIES PREFIX "" SUFFIX ".asi")
 
 add_custom_command(TARGET PirateHatHUD POST_BUILD
@@ -104,6 +136,8 @@ add_custom_command(TARGET PirateHatHUD POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md" "$<TARGET_FILE_DIR:PirateHatHUD>/PirateHatHUD/THIRD_PARTY_NOTICES.md"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${safetyhook_SOURCE_DIR}/LICENSE" "$<TARGET_FILE_DIR:PirateHatHUD>/PirateHatHUD/LICENSE-SafetyHook.txt"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${imgui_SOURCE_DIR}/LICENSE.txt" "$<TARGET_FILE_DIR:PirateHatHUD>/PirateHatHUD/LICENSE-DearImGui.txt"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${rmlui_SOURCE_DIR}/LICENSE.txt" "$<TARGET_FILE_DIR:PirateHatHUD>/PirateHatHUD/LICENSE-RmlUi.txt"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${freetype_SOURCE_DIR}/docs/FTL.TXT" "$<TARGET_FILE_DIR:PirateHatHUD>/PirateHatHUD/LICENSE-FreeType.txt"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PHI_ZYDIS_SOURCE_DIR}/LICENSE" "$<TARGET_FILE_DIR:PirateHatHUD>/PirateHatHUD/LICENSE-Zydis.txt")
 
 install(TARGETS PirateHatHUD RUNTIME DESTINATION PirateHatHUD COMPONENT Mod
@@ -117,6 +151,8 @@ install(FILES "${imgui_SOURCE_DIR}/LICENSE.txt" DESTINATION PirateHatHUD
   RENAME LICENSE-DearImGui.txt COMPONENT Mod)
 install(FILES "${PHI_ZYDIS_SOURCE_DIR}/LICENSE" DESTINATION PirateHatHUD
   RENAME LICENSE-Zydis.txt COMPONENT Mod)
+install(FILES "${rmlui_SOURCE_DIR}/LICENSE.txt" DESTINATION PirateHatHUD RENAME LICENSE-RmlUi.txt COMPONENT Mod)
+install(FILES "${freetype_SOURCE_DIR}/docs/FTL.TXT" DESTINATION PirateHatHUD RENAME LICENSE-FreeType.txt COMPONENT Mod)
 set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_FILE_NAME "PirateHatHUD-${PROJECT_VERSION}")
@@ -140,4 +176,4 @@ endforeach()
 phi_check_target(game_observers safetyhook)
 phi_check_target(treasure_indicator)
 phi_check_target(PirateHatHUD game_observers treasure_indicator safetyhook
-  imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 comctl32)
+  rml_editor imgui_static d3d12 dxgi d3dcompiler ole32 windowscodecs winmm version shell32 comctl32)

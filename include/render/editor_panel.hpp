@@ -10,6 +10,10 @@ public:
   EditorValues values;
   EditorAction draw();
   void feedback(EditorMessage message);
+  void preview_at(ImVec2 origin, ImVec2 size);
+  void reset_values();
+  const char* level_label() const;
+  const char* take_message_text();
 
 private:
   ImVec2 display_;

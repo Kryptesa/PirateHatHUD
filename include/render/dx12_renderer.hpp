@@ -7,6 +7,7 @@
 #include "render/frame_ring.hpp"
 #include "render/wait_policy.hpp"
 #include "render/hud_state.hpp"
+#include "render/rml_editor.hpp"
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -138,6 +139,7 @@ private:
   Image image_;
   std::vector<unsigned char> editor_font_;
   FontTexture font_texture_;
+  RmlEditor rml_editor_;
   HdrBytecode hdr_bytecode_;
   LogCallback logger_{};
   IDXGISwapChain* swap{};

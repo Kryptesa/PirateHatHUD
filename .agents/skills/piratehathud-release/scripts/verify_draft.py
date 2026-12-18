@@ -65,7 +65,10 @@ def verify_zip(path, commit, version, size, digest):
     if path.stat().st_size != size or "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         raise ValueError("Downloaded ZIP differs from the GitHub asset.")
     prefix = "PirateHatHUD/"
-    expected = set(TEXT_FILES) | DEPENDENCY_LICENSES | {"PirateHatHUD.asi", "modinfo.json"}
+    licenses = DEPENDENCY_LICENSES.copy()
+    if b"LICENSE-RmlUi.txt" in tagged_file(commit, "CMakeLists.txt"):
+        licenses.update({"LICENSE-RmlUi.txt", "LICENSE-FreeType.txt"})
+    expected = set(TEXT_FILES) | licenses | {"PirateHatHUD.asi", "modinfo.json"}
     with zipfile.ZipFile(path) as archive:
         members = [entry.filename for entry in archive.infolist() if entry.filename != prefix]
         if sorted(members) != sorted(prefix + name for name in expected):
@@ -79,7 +82,7 @@ def verify_zip(path, commit, version, size, digest):
             contents = archive.read(prefix + name).replace(b"\r\n", b"\n")
             if contents != tagged_file(commit, source).replace(b"\r\n", b"\n"):
                 raise ValueError(f"{name} differs from the tagged {source}.")
-        for name in DEPENDENCY_LICENSES:
+        for name in licenses:
             if not archive.read(prefix + name).strip():
                 raise ValueError(f"Empty dependency license: {name}")
         asi = archive.read(prefix + "PirateHatHUD.asi")

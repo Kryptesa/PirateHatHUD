@@ -3,7 +3,7 @@
 ## 1.3.0 — Refactoring, fixes and live configuration
 
 Ship the refactoring, live INI updates and in-game editor together in one update
-from 1.2.10. Keep each stage in focused commits with regression tests.
+from 1.2.12. Keep each stage in focused commits with regression tests.
 
 ### 1. Configuration
 
@@ -123,6 +123,16 @@ when the toggle binding is empty or the graphics hooks are unavailable.
   the ASI in Explorer. Keep file and clipboard operations off the render thread.
 - [x] Document the gestures, editor controls, logging modes and INI compatibility
   in `README.md` and `config.ini`.
+
+### 9. Embed the Gilded + Glass RmlUi editor
+
+- [x] Merge the 1.2.11 and 1.2.12 fixes from main.
+- [x] Share the preview panel and styles. Keep the existing DX12 queue, input
+  session, HUD icon and ImGui fallback. Embed the document and UI dependencies.
+- [x] Exercise WARP resize, fenced submissions, panel readback and editing.
+- [ ] Verify the game with CrimsonRoute and WaypointRoute, including queue
+  selection, menu and minimap discovery, editor input and normal treasure alerts.
+  Check ReShade and frame generation with the same settings as the baseline.
 
 ## 1.3.0 validation
 

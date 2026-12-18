@@ -30,7 +30,7 @@ behind when it is later uninstalled. If that happens, check `bin64` for `PirateH
 ## Settings and hotkeys
 
 **Version note.** The settings editor, live icon settings, live sound cooldown and automatic PNG
-fallback are part of the upcoming 1.3.0 update. In the published 1.2.10 build,
+fallback are part of the upcoming 1.3.0 update. In the published 1.2.12 build,
 only notification volume and the startup-enabled hat radius reload during play.
 
 ### In-game editor (1.3.0)
@@ -57,7 +57,8 @@ such as Ctrl+K works the same way. An empty binding disables both gestures.
   intact when editing unrelated fields. Copy Log copies the current file
   as text. Open Folder opens Explorer and suspends the draft until the next hold.
 
-The editor uses Dear ImGui in the game's DirectX 12 frame. It opens on the
+The editor uses RmlUi with the Gilded and Glass design in the game's DirectX 12
+frame. If the panel cannot render, the Dear ImGui editor takes over. It opens on the
 right and shares the game's window. While editing, Mouse1 is reserved for the
 panel, including when bound to toggle or unload. Close with Escape first.
 Resizing the game window or losing the renderer cancels the draft.
@@ -329,8 +330,8 @@ SDK, the C++ CMake tools, and Git. From PowerShell:
 This builds Release, runs the architecture checks and tests, and creates
 `dist/PirateHatHUD-1.2.12.zip`. The unpacked mod is in
 `build/ninja/Release/PirateHatHUD/`. For Debug, add `-Configuration Debug`.
-Dependencies are downloaded on the first build; existing sources in `build/_deps/`
-are reused when available.
+Dependencies are downloaded on the first build. The ASI embeds the editor markup,
+styles, RmlUi Core and FreeType. No separate UI installation is needed.
 
 To build with your own CMake installation (3.28 or newer):
 

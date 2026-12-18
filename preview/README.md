@@ -12,7 +12,9 @@ The separate CMake project downloads pinned, SHA-256 checked sources for
 [RmlUi 6.3](https://github.com/mikke89/RmlUi/tree/6.3) and
 [FreeType 2.14.1](https://github.com/freetype/freetype/tree/VER-2-14-1).
 The preview uses the RmlUi Win32/DX11 backend, Segoe UI, Georgia and Consolas.
-The ASI build does not link these UI dependencies.
+The ASI embeds the panel and Gilded + Glass styles at build time. It links the
+same RmlUi Core and FreeType versions and draws with its own DX12 adapter.
+Live reload, the scene picker and alternate layouts are preview-only.
 
 - Use `./preview/Run.ps1 -NoBuild` or open `build/preview/PirateHatPreview.exe` after the first build.
 - Use `./preview/Run.ps1 -BuildOnly` to build and run the headless interaction test.

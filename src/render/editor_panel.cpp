@@ -634,6 +634,29 @@ EditorAction EditorPanel::draw() {
   return action;
 }
 
+void EditorPanel::preview_at(ImVec2 origin, ImVec2 size) {
+  display_ = ImGui::GetIO().DisplaySize;
+  position_ = origin;
+  const bool hovered = drag_icon(size);
+  if (values.preview.visible) {
+    draw_icon_frame(icon_rect(values.preview, display_.y), hovered, dragging_icon_);
+  }
+}
+
+void EditorPanel::reset_values() {
+  reset(values);
+}
+
+const char* EditorPanel::level_label() const {
+  return mode_label(values.level);
+}
+
+const char* EditorPanel::take_message_text() {
+  const auto* text = message_ ? feedback_text(*message_) : nullptr;
+  message_.reset();
+  return text;
+}
+
 void EditorPanel::feedback(EditorMessage message) {
   message_ = message;
 }

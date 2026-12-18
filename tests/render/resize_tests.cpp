@@ -81,6 +81,96 @@ struct QueueGate {
   }
 };
 
+int check_panel_pixels(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwapChain* swap) {
+  ComPtr<IDXGISwapChain3> chain;
+  CHECK(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain))));
+  ComPtr<ID3D12Resource> target;
+  CHECK(SUCCEEDED(chain->GetBuffer(chain->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&target))));
+  const auto desc = target->GetDesc();
+  CHECK(desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM && desc.Width == 1280 && desc.Height == 720);
+  D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
+  UINT64 bytes = 0;
+  device->GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &bytes);
+  D3D12_HEAP_PROPERTIES heap{};
+  heap.Type = D3D12_HEAP_TYPE_READBACK;
+  D3D12_RESOURCE_DESC buffer{};
+  buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+  buffer.Width = bytes;
+  buffer.Height = buffer.DepthOrArraySize = buffer.MipLevels = 1;
+  buffer.SampleDesc.Count = 1;
+  buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+  ComPtr<ID3D12Resource> readback;
+  CHECK(SUCCEEDED(device->CreateCommittedResource(
+    &heap,
+    D3D12_HEAP_FLAG_NONE,
+    &buffer,
+    D3D12_RESOURCE_STATE_COPY_DEST,
+    nullptr,
+    IID_PPV_ARGS(&readback)
+  )));
+  ComPtr<ID3D12CommandAllocator> allocator;
+  ComPtr<ID3D12GraphicsCommandList> list;
+  CHECK(SUCCEEDED(
+    device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))
+  ));
+  CHECK(SUCCEEDED(device->CreateCommandList(
+    0,
+    D3D12_COMMAND_LIST_TYPE_DIRECT,
+    allocator.Get(),
+    nullptr,
+    IID_PPV_ARGS(&list)
+  )));
+  D3D12_RESOURCE_BARRIER barrier{};
+  barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  barrier.Transition = {
+    target.Get(),
+    D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+    D3D12_RESOURCE_STATE_PRESENT,
+    D3D12_RESOURCE_STATE_COPY_SOURCE
+  };
+  list->ResourceBarrier(1, &barrier);
+  D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+  src.pResource = target.Get();
+  src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+  dst.pResource = readback.Get();
+  dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+  dst.PlacedFootprint = layout;
+  list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+  std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+  list->ResourceBarrier(1, &barrier);
+  CHECK(SUCCEEDED(list->Close()));
+  ID3D12CommandList* lists[] = {list.Get()};
+  queue->ExecuteCommandLists(1, lists);
+  QueueGate gate;
+  CHECK(
+    gate.event &&
+    SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence)))
+  );
+  CHECK(SUCCEEDED(queue->Signal(gate.fence.Get(), 1)));
+  CHECK(SUCCEEDED(gate.fence->SetEventOnCompletion(1, gate.event)));
+  CHECK(WaitForSingleObject(gate.event, 5000) == WAIT_OBJECT_0);
+  void* data = nullptr;
+  CHECK(SUCCEEDED(readback->Map(0, nullptr, &data)));
+  const auto* rgba = static_cast<const unsigned char*>(data);
+  // An opaque gold Apply button with a dark label. A fallback or empty
+  // command list must not satisfy this just by logging that it was recorded.
+  int gold = 0, ink = 0;
+  for (unsigned y = 590; y < 624; ++y) {
+    for (unsigned x = 1120; x < 1226; ++x) {
+      auto* pixel = rgba + y * layout.Footprint.RowPitch + x * 4;
+      if (pixel[0] == 231 && pixel[1] == 191 && pixel[2] == 128) {
+        ++gold;
+      }
+      if (pixel[0] < 100 && pixel[1] < 100 && pixel[2] < 100) {
+        ++ink;
+      }
+    }
+  }
+  readback->Unmap(0, nullptr);
+  CHECK(gold > 3000 && ink > 25);
+  return 0;
+}
+
 int check_submission_burst(
   Dx12Renderer& renderer,
   IDXGISwapChain* swap,
@@ -248,7 +338,8 @@ int main() {
   );
 
   CHECK(editor.poll() == EditorAction::none);
-  CHECK(ImGui::GetDrawData()->TotalVtxCount > 100);
+  CHECK(logged("RmlUi DX12 editor recorded"));
+  CHECK(ImGui::GetDrawData()->TotalVtxCount > 0);
   CHECK(ImGui::GetIO().Fonts->TexData->TexID != ImTextureID_Invalid);
   for (auto format : {DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM}) {
     CHECK(renderer.before_resize(swap.Get()));
@@ -260,9 +351,13 @@ int main() {
       ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
       : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
     CHECK(check_submission_burst(renderer, swap.Get(), device.Get(), queue.Get(), space) == 0);
-    CHECK(ImGui::GetDrawData()->TotalVtxCount > 100);
+    CHECK(
+      log_count("RmlUi DX12 editor recorded") == (format == DXGI_FORMAT_R10G10B10A2_UNORM ? 2 : 3)
+    );
+    CHECK(ImGui::GetDrawData()->TotalVtxCount > 0);
     CHECK(editor.poll() == EditorAction::none);
   }
+  CHECK(check_panel_pixels(device.Get(), queue.Get(), swap.Get()) == 0);
   // No application poll or new HUD snapshot between frames, even with the mod off.
   // The actual SDR image command must already follow the current mouse position.
   auto& io = ImGui::GetIO();
@@ -292,14 +387,58 @@ int main() {
   CHECK(draw_at(378, 366));
   CHECK(editor.poll() == EditorAction::none);
   CHECK(editor.values().preview.x == 358 && editor.values().preview.y == -318);
+  // Click the RmlUi X stepper and Apply through the shared input channel.
+  const auto click = [&](float x, float y) {
+    io.AddMousePosEvent(x, y);
+    for (bool down : {true, false}) {
+      io.AddMouseButtonEvent(0, down);
+      if (!renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)) {
+        return false;
+      }
+    }
+    return true;
+  };
+  CHECK(click(1031, 206));
+  CHECK(editor.poll() == EditorAction::none && editor.values().preview.x == 359);
+  CHECK(check_panel_pixels(device.Get(), queue.Get(), swap.Get()) == 0);
+  CHECK(click(1173, 607));
+  CHECK(editor.poll() == EditorAction::apply && editor.values().preview.x == 359);
+  editor.close();
+  CHECK(editor.show(initial));
+  CHECK(click(1200, 403));
+  CHECK(editor.poll() == EditorAction::none && !editor.values().preview.visible);
+  CHECK(editor.values().preview.x == initial.preview.x);
+  CHECK(click(1152, 256));
+  const auto draw = [&] {
+    return renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+  };
+  io.AddKeyEvent(ImGuiMod_Ctrl, true);
+  io.AddKeyEvent(ImGuiKey_A, true);
+  CHECK(draw());
+  io.AddKeyEvent(ImGuiKey_A, false);
+  io.AddKeyEvent(ImGuiMod_Ctrl, false);
+  CHECK(draw());
+  io.AddInputCharactersUTF8("175");
+  CHECK(draw());
+  CHECK(click(1173, 607));
+  CHECK(editor.poll() == EditorAction::apply && editor.values().preview.scale == 1.75f);
+  CHECK(!logged("using ImGui editor"));
   editor.close();
   CHECK(!editor_input::focused());
   CHECK(renderer.before_resize(swap.Get()));
+  CHECK(SUCCEEDED(swap->ResizeBuffers(2, 2560, 1440, DXGI_FORMAT_R8G8B8A8_UNORM, 0)));
   renderer.after_resize(swap.Get(), S_OK);
   renderer.after_present(swap.Get(), S_OK, 0);
   CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
   CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
-  CHECK(editor.show({}));
+  // The game can stretch a 1440p buffer into a smaller client area.
+  initial.sound_available = true;
+  CHECK(editor.show(initial));
+  CHECK(click(2249, 328));
+  CHECK(editor.poll() == EditorAction::none && editor.values().preview.x == 351);
+  CHECK(click(2275, 880));
+  CHECK(editor.poll() == EditorAction::test_sound);
+  CHECK(!logged("using ImGui editor"));
   // A failed resize must stay disabled even after a later successful Present.
   CHECK(renderer.before_resize(swap.Get()));
   renderer.after_resize(swap.Get(), E_INVALIDARG);
