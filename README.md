@@ -64,14 +64,6 @@ The editor is available in English only.
 Sound-only sessions and sessions without graphics hooks keep immediate toggling
 and INI editing. No additional key is reserved.
 
-### Other mods
-
-On Steam EXE **1.0.0.4090**, CrimsonRoute 9.6.1 drew routes on the minimap and world
-map with the editor installed in both load orders. CrimsonRoute AutoMove can also
-receive F9. If you use it, choose a different toggle such as `toggle=Ctrl+K` under
-`[hotkeys]` and restart the game. WaypointRoute 1.2.10 did not draw a route even
-when tested alone, so compatibility with that version is unconfirmed.
-
 ### INI settings
 
 Edit `PirateHatHUD.ini` next to the ASI. Save the file during gameplay to adjust
@@ -166,9 +158,9 @@ The range override changes the hat's native detection, including its feather eff
 and still requires wearing the hat. It works independently of the icon and sound.
 The mod changes memory only and leaves game files and saves untouched. The unload hotkey restores
 the captured original radius if the mod still owns the same descriptor and value.
-If the finder cannot be identified uniquely, no radius is changed. If another mod
-changes an owned value, this override stops writing until the radius setting changes
-and leaves that other value intact during shutdown.
+If the finder cannot be identified uniquely, no radius is changed. If the radius
+changes externally, the override pauses until you edit the radius setting and
+leaves the external value intact during shutdown.
 
 The sound plays once when observed treasure detection changes from inactive to active.
 On startup, an already active perk also notifies once when gameplay first becomes
@@ -289,21 +281,14 @@ its cumulative count is logged at most once every five seconds. Flicker with no 
 messages and stable treasure/minimap/menu state may need frame-generation integration
 that this renderer does not provide.
 
-If ReShade/RenoDX is involved, also include `ReShade.log` from the same launch,
-`ReShade.ini` and the active preset named by its `PresetPath` setting, if applicable.
-ReShade's log reports runtime/add-on versions and initialization but does not replace
-the configuration files. The mod does not collect or copy these files automatically.
-
 The mod does not automatically identify the active upscaler. A game update may change the
 memory layout the mod relies on. The original UI layout was checked on **2.03.02**.
 Version 1.2.1 adds the updated UI and audio settings layout for game executable
 **1.0.0.3576**, restoring the treasure icon and notification sound after the update.
 Version 1.2.2 filters unrelated detection effects that could trigger sound or the icon
 without the Pirate King Hat equipped.
-Version 1.2.3 prevents UI cache entries from being mistaken for native map objects
-by whole-process scanners, addressing a potential source of incorrect WaypointRoute
-coordinates and routes. Local checks passed with WaypointRoute 1.2.8 and CrimsonRoute
-9.1.0 separately; confirmation on the originally failing setup remains pending.
+Version 1.2.3 prevents whole-process scanners from mistaking UI cache entries
+for native map objects.
 Version 1.2.5 restores the treasure icon and sound on **2.05.00** (**1.0.0.3663**).
 Version 1.2.6 detects the known minimap, menu and audio settings layouts at runtime.
 The log records each selected layout at info level.

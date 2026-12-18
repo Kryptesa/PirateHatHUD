@@ -124,8 +124,6 @@ The default icon position was chosen for 2560 x 1440. Adjust it for your HUD as 
 
 Tested on Steam EXE 1.0.0.4090. This number can differ from the public patch number. Game updates may require a mod update.
 
-CrimsonRoute 9.6.1 drew routes on both maps in both load orders. Its AutoMove feature can also receive F9. If you use AutoMove, set toggle=Ctrl+K or another free binding under [hotkeys] and restart. Compatibility with WaypointRoute 1.2.10 is unconfirmed.
-
 [size=4][b]Bug reports and troubleshooting[/b][/size]
 
 Report problems in the Nexus Bugs tab or open an issue on [url=https://github.com/Kryptesa/PirateHatHUD/issues]GitHub[/url]. Please include steps to reproduce the problem, what you expected and what actually happened.
