@@ -172,13 +172,10 @@ struct Canvas {
     return clicked;
   }
 
-  void section(float y, const char* title) const {
-    if (y > 0) {
-      divider(y);
-    }
-    diamond(kLeft + 6, y + 23, 6, kGold);
-    diamond(kLeft + 6, y + 23, 3, kBody);
-    text(kLeft + 22, y + 23, title, kGold, kHeading);
+  void heading(float center, const char* title) const {
+    diamond(kLeft + 6, center, 6, kGold);
+    diamond(kLeft + 6, center, 3, kBody);
+    text(kLeft + 22, center, title, kGold, kHeading);
   }
 
   template <typename T>
@@ -305,7 +302,7 @@ void reset(EditorValues& values) {
 
 void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAction& action) {
   auto& hud = values.preview;
-  c.section(0, "Indicator");
+  c.heading(23, "Indicator");
   c.text(kRight, 23, "Drag the icon to move", kDim, kSmall, 1);
   c.coordinate("X", kLeft, hud.x);
   c.coordinate("Y", kRight - 157, hud.y);
@@ -322,7 +319,8 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
   }
   ImGui::PopID();
 
-  c.section(272, "Sound");
+  c.divider(272);
+  c.heading(272 + 23, "Sound");
   const bool sound = values.sound_available;
   c.slider(316, "Volume", "%", values.volume, 0, 100, 1, sound);
   c.slider(382, "Cooldown", "ms", values.cooldown_ms, 0, 60000, 100, sound);
@@ -331,7 +329,8 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
     action = EditorAction::test_sound;
   }
 
-  c.section(506, "Radius");
+  c.divider(506);
+  c.heading(506 + 23, "Radius");
   c.slider(550, "Detection range", "m", values.radius, 1, 1000, 1, values.radius_available);
   const auto hint = values.radius_available
     ? "Applied independently of the HUD"
@@ -339,21 +338,25 @@ void settings(const Canvas& c, EditorValues& values, bool& diagnostics, EditorAc
   c.text(kLeft, 625, hint, kDim, kSmall);
 
   constexpr const char* names[] = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "OFF"};
-  if (c.hit("##diagnostics", kLeft, 651, kTrack, 46)) {
+  constexpr float padding = 10;
+  constexpr float row_height = kFieldHeight + 2 * padding;
+  constexpr float row_top = kSummary - row_height;
+  constexpr float center = row_top + row_height / 2;
+  if (c.hit("##diagnostics", kLeft, row_top, kTrack, row_height)) {
     diagnostics = !diagnostics;
     ImGui::SetScrollY((diagnostics ? kExpanded : kSummary) * c.scale);
   }
-  constexpr float center = 674;
-  constexpr float top = center - kFieldHeight / 2;
-  const auto color = c.button_face(kFieldX, top, kFieldWidth, kFieldHeight);
-  c.section(651, "Diagnostics");
+  // Keep the one-pixel divider outside the row, just like the footer divider.
+  c.divider(row_top - 1 / c.scale);
+  const auto color = c.button_face(kFieldX, row_top + padding, kFieldWidth, kFieldHeight);
+  c.heading(center, "Diagnostics");
   c.text(kFieldX + 8, center, names[static_cast<int>(values.level)], kPaper, kSmall);
   c.plus_minus(kRight - 15, center, !diagnostics, color);
   if (!diagnostics) {
     return;
   }
   const auto mode = [&](float x, const char* name, LogLevel level) {
-    if (c.button(name, x, 698, 104, 35, values.level == level)) {
+    if (c.button(name, x, kSummary, 104, 35, values.level == level)) {
       values.level = level;
     }
   };

@@ -218,8 +218,11 @@ int main() {
   CHECK(ui.has_fill(border, 309, 208, 132, 1));
   CHECK(ui.has_fill(track, 36, 264, 405, 5));
   CHECK(ui.has_fill(border, 440, 209, 1, 37));
-  CHECK(ui.has_fill(hover, 309, 906, 132, 39));
-  CHECK(ui.has_fill(bright, 309, 944, 132, 1));
+  // Both dividers sit outside the row, leaving 12 clear pixels on each side.
+  CHECK(ui.has_fill(border, 36, 896, 405, 1));
+  CHECK(ui.has_fill(hover, 309, 909, 132, 39));
+  CHECK(ui.has_fill(bright, 309, 947, 132, 1));
+  CHECK(ui.has_fill(border, 36, 960, 405, 1));
   ui.click(420, 925);
   ui.frame();
   ui.frame();
