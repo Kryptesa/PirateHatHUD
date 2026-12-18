@@ -2,6 +2,7 @@
 
 #include "game/shared/memory_reader.hpp"
 #include <chrono>
+#include <span>
 #include <map>
 #include <optional>
 #include <string>
@@ -18,6 +19,11 @@ public:
 
   std::optional<UiLayout> layout() const {
     return layout_;
+  }
+
+  void invalidate(Clock::time_point now) {
+    layout_.reset();
+    next_probe_ = now + std::chrono::milliseconds(100);
   }
 
   template <typename Sample, typename Read>
@@ -66,6 +72,7 @@ struct UiCachedType {
 };
 
 struct UiIdentityCache {
+  UiPollStats stats;
   uintptr_t root_slot = 0;
   uintptr_t image_base = 0;
   std::string expected_name;
@@ -77,6 +84,31 @@ struct UiIdentityCache {
 };
 
 UiIdentityCache make_ui_identity_cache(uintptr_t module);
+
+struct UiTable {
+  uintptr_t owner{};
+  uintptr_t array{};
+  uint32_t count{};
+  bool operator==(const UiTable&) const = default;
+};
+
+struct UiTarget {
+  std::string_view name;
+  UiIdentityCache& cache;
+  uintptr_t root{};
+  bool invalid{};
+};
+
+std::optional<UiTable> read_ui_table(uintptr_t slot, const MemoryReader& read);
+
+bool walk_ui_table(
+  const UiTable& table,
+  uintptr_t module,
+  UiLayout layout,
+  const MemoryReader& read,
+  std::span<UiTarget> targets,
+  UiPollStats& stats
+);
 
 // Resolve current UI objects by exact script RTTI, never by a heap address or array index.
 uintptr_t find_ui_root(

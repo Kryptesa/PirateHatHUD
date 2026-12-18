@@ -1,12 +1,13 @@
 #include "game/menu_observer.hpp"
 #include "game/menu/memory.hpp"
 #include "game/menu/capture.hpp"
-#include "game/shared/memory_reader.hpp"
+#include "game/shared/ui_poll.hpp"
 #include "game/shared/observer_hooks.hpp"
 #include "game/menu/scan.hpp"
 #include <Windows.h>
 #include <safetyhook.hpp>
 #include <atomic>
+#include <functional>
 
 namespace phi {
 
@@ -42,6 +43,7 @@ struct MenuObserver::Impl {
   uintptr_t state_offset = 0;
   detail::UiIdentityCache identities;
   detail::UiLayoutSelection layout_selection;
+  uint64_t consumed = 0;
   bool claimed = false;
   bool running = false;
   LogCallback logger = nullptr;
@@ -75,16 +77,19 @@ struct MenuObserver::Impl {
   }
 
   uintptr_t resolve_root() {
-    const auto previous_layout = layout_selection.layout();
-    const auto root = layout_selection.sample(
+    detail::UiMemoryReader read(identities.stats);
+    return layout_selection.sample(
       detail::UiLayoutSelection::Clock::now(),
       uintptr_t{0},
       [&](detail::UiLayout candidate) {
-        return detail::find_menu_root(module, detail::read_memory, &identities, candidate);
+        return detail::find_menu_root(module, std::ref(read), &identities, candidate);
       }
     );
+  }
+
+  void log_layout() {
     const auto selected = layout_selection.layout();
-    if (logger && selected && selected != previous_layout) {
+    if (logger && selected) {
       logger(
         LogLevel::info,
         *selected == detail::UiLayout::original
@@ -92,7 +97,6 @@ struct MenuObserver::Impl {
           : "Menu UI layout selected: expanded"
       );
     }
-    return root;
   }
 };
 
@@ -153,6 +157,7 @@ bool MenuObserver::start(const UiRootLocation& location) {
   impl.state_offset = scan.state_offset;
   impl.log_debug("Menu initial state sample begin");
   const auto root = impl.resolve_root();
+  impl.log_layout();
   g_root.store(root, std::memory_order_release);
   impl.current = detail::sample_menu(root, impl.state_offset, detail::read_memory);
   impl.log_debug("Menu initial state sample ready");
@@ -206,23 +211,56 @@ bool MenuObserver::start(const UiRootLocation& location) {
   return true;
 }
 
-void MenuObserver::poll() {
-  auto& impl = *impl_;
+bool MenuObserver::capture_pending() const noexcept {
+  return impl_->running && g_events.pending_since(impl_->consumed);
+}
 
+detail::UiBinding MenuObserver::binding() {
+  return {impl_->running ? impl_->module : 0, impl_->identities, impl_->layout_selection};
+}
+
+MenuPoll MenuObserver::poll() {
+  auto& impl = *impl_;
   if (!impl.running) {
     impl.publish(MenuState::unknown);
-    return;
+    return {};
   }
 
-  const auto root = impl.resolve_root();
+  const auto previous = impl.layout_selection.layout();
+  impl.identities.stats = {};
+  auto result = sample(impl.resolve_root());
+  result.stats = impl.identities.stats;
+  publish(previous != impl.layout_selection.layout());
+  return result;
+}
+
+void MenuObserver::publish(bool layout_changed) {
+  if (layout_changed) {
+    impl_->log_layout();
+  }
+  impl_->publish(impl_->current);
+}
+
+MenuPoll MenuObserver::sample(uintptr_t root) {
+  auto& impl = *impl_;
+  const auto previous_root = g_root.load(std::memory_order_relaxed);
   g_root.store(root, std::memory_order_release);
   const auto before = g_events.take();
   const auto sampled = detail::sample_menu(root, impl.state_offset, detail::read_memory);
   const auto after = g_events.take();
+  const auto captured = (after >> 1) != (impl.consumed >> 1);
+  impl.consumed = after;
 
   if (const auto value = detail::menu_poll_state(sampled, before, after)) {
-    impl.publish(*value);
+    impl.current = *value;
   }
+  return {
+    {},
+    captured,
+    (before >> 1) != (after >> 1),
+    ((before | after) & 1) != 0,
+    root != previous_root,
+  };
 }
 
 ObserverStopResult MenuObserver::stop() noexcept {

@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "app/diagnostics.hpp"
+#include "app/ui_schedule_trial.hpp"
 #include "features/treasure_indicator.hpp"
 #include "features/treasure_sound.hpp"
 #include "game/treasure_observer.hpp"
@@ -117,6 +118,7 @@ public:
         indicator_.set_settings(indicator_settings(settings));
         sound_policy_.set_cooldown(settings.sound_cooldown_ms);
         applied = settings;
+        comparison_.reset();
       }
     };
 
@@ -125,8 +127,12 @@ public:
       if (config.treasure_range.enabled) {
         treasure_range_.poll(applied.treasure_radius);
       }
-      poll_observers(sound_ready);
-      indicator_.update();
+      const bool detailed = log_level <= LogLevel::debug;
+      UiTrialInput input;
+      UiTrialResult result;
+      poll_observers(sound_ready, detailed, input, result);
+      result.input_time = TreasureIndicator::Clock::now();
+      indicator_.update(result.input_time);
 
       const auto actions = poll_hotkeys(
         config.toggle_hotkey,
@@ -140,6 +146,12 @@ public:
       }
 
       if (!actions.unload && (editor_.active() || actions.editor)) {
+        if (actions.editor) {
+          log(
+            LogLevel::debug,
+            editor_.active() ? "Toggle hold: close editor" : "Toggle hold: open editor"
+          );
+        }
         if (actions.cancel || (actions.editor && editor_.active())) {
           close_editor();
         } else if (actions.editor) {
@@ -163,10 +175,24 @@ public:
       if (sound_ready) {
         if (editor_.active()) {
           // Consume detections during preview without interrupting the manual sound test.
-          sound_policy_.update(treasure_state_, SoundEligibility::muted);
+          result.eligibility = SoundEligibility::muted;
+          result.sound_time = TreasureSound::Clock::now();
+          result.notify =
+            sound_policy_.update(treasure_state_, result.eligibility, result.sound_time);
         } else {
-          update_sound(applied.sound_volume_percent);
+          update_sound(applied.sound_volume_percent, result);
         }
+      }
+
+      if (detailed && log_level <= LogLevel::debug) {
+        if (!comparison_) {
+          comparison_.emplace();
+        }
+        result.enabled = enabled_;
+        result.preview = editor_.active();
+        comparison_->observe(input, result, indicator_, sound_policy_);
+      } else {
+        comparison_.reset();
       }
 
       // Keep menu visibility sampling responsive without busy-waiting. Windows may
@@ -261,13 +287,31 @@ private:
     }
   }
 
-  void poll_observers(bool sound_ready) {
+  void poll_observers(bool sound_ready, bool detailed, UiTrialInput& input, UiTrialResult& result) {
+    diagnostics_.begin(detailed);
     observer_.poll();
-    minimap_.poll();
-    menu_.poll();
+    diagnostics_.record(diagnostics_.treasure);
+    if (detailed) {
+      input = {
+        UiTrialInput::Clock::now(),
+        treasure_state_,
+        game_is_foreground(),
+        menu_.capture_pending()
+      };
+    }
+    const auto ui = poll_ui(minimap_, menu_);
+    diagnostics_.record(diagnostics_.ui, ui.stats);
+    if (detailed) {
+      result.menu = menu_state_;
+      result.minimap = minimap_state_;
+      result.menu_poll = ui.menu;
+      result.minimap_walks = ui.minimap_only_walks;
+    }
     if (sound_ready) {
       audio_volume_.poll();
+      diagnostics_.record(diagnostics_.audio);
     }
+    diagnostics_.end();
   }
 
   void publish_hud() {
@@ -316,6 +360,7 @@ private:
     if (editor_.active()) {
       stop_sound();
       editor_.close(result);
+      log(LogLevel::debug, "Settings editor closed");
     }
   }
 
@@ -405,7 +450,7 @@ private:
       (volume_percent / 100.0f);
   }
 
-  void update_sound(int volume_percent) {
+  void update_sound(int volume_percent, UiTrialResult& result) {
     auto eligibility = SoundEligibility::blocked;
     float gain = 0.0f;
     if (
@@ -421,7 +466,10 @@ private:
     if (eligibility != SoundEligibility::audible) {
       stop_sound();
     }
-    if (sound_policy_.update(treasure_state_, eligibility) && sound_.play(gain)) {
+    result.eligibility = eligibility;
+    result.sound_time = TreasureSound::Clock::now();
+    result.notify = sound_policy_.update(treasure_state_, eligibility, result.sound_time);
+    if (result.notify && sound_.play(gain)) {
       sound_requested_ = true;
     }
   }
@@ -473,6 +521,8 @@ private:
 
   ExitState& exit_;
   TreasureIndicator indicator_;
+  PollDiagnostics diagnostics_;
+  std::optional<UiScheduleComparison> comparison_;
   std::optional<HudState> last_hud_;
   TreasureSound sound_policy_;
   SoundPlayer sound_;

@@ -22,6 +22,12 @@ public:
     }
   }
 
+  // Scheduling must not consume an opening before the owner validates the sample.
+  bool pending_since(uint64_t consumed) const noexcept {
+    const auto current = events_.load(std::memory_order_acquire);
+    return (current & 1) || current != (consumed & ~uint64_t{1});
+  }
+
   uint64_t take() noexcept {
     return events_.fetch_and(~uint64_t{1}, std::memory_order_acq_rel);
   }

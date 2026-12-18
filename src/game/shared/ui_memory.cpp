@@ -109,58 +109,45 @@ UiIdentity identify_ui_script(
   return identity;
 }
 
-// Resolve current UI objects by exact MSVC script RTTI, never by a heap address or array index.
-uintptr_t find_ui_root(
-  uintptr_t module,
-  const MemoryReader& read,
-  std::string_view name,
-  UiIdentityCache* cache,
-  UiLayout layout
-) {
-  auto pointer = [&](uintptr_t base, uintptr_t offset, uintptr_t& value) {
-    return read_field(read, base, offset, value);
-  };
-
-  uintptr_t owner = 0;
-
-  if (
-    !module ||
-    !cache ||
-    !cache->root_slot ||
-    !read(cache->root_slot, &owner, sizeof(owner)) ||
-    !owner
-  ) {
-    return 0;
+std::optional<UiTable> read_ui_table(uintptr_t slot, const MemoryReader& read) {
+  UiTable table;
+  if (!read_field(read, slot, 0, table.owner) || !table.owner) {
+    return std::nullopt;
   }
-
   for (auto offset : {0x30u, 0x18u, 0x88u, 0x78u, 0u}) {
-    if (!pointer(owner, offset, owner) || !owner) {
-      return 0;
+    if (!read_field(read, table.owner, offset, table.owner) || !table.owner) {
+      return std::nullopt;
     }
   }
-
-  uintptr_t array = 0, address = 0;
-  uint32_t count = 0;
-
   if (
-    !pointer(owner, 0x30EB8, array) ||
-    !array ||
-    !add_address(owner, 0x30EC0, address) ||
-    !read(address, &count, sizeof(count)) ||
-    count == 0 ||
-    count > 4096
+    !read_field(read, table.owner, 0x30EB8, table.array) ||
+    !table.array ||
+    !read_field(read, table.owner, 0x30EC0, table.count) ||
+    !table.count ||
+    table.count > 4096
   ) {
-    return 0;
+    return std::nullopt;
   }
+  return table;
+}
 
+// A failed link compromises every target. Ambiguity belongs to one exact type only.
+bool walk_ui_table(
+  const UiTable& table,
+  uintptr_t module,
+  UiLayout layout,
+  const MemoryReader& read,
+  std::span<UiTarget> targets,
+  UiPollStats& stats
+) {
   const auto root_offset = layout == UiLayout::expanded ? 0x28u : 0x10u;
-  uintptr_t found = 0;
-
-  for (uint32_t i = 0; i < count; ++i) {
+  ++stats.walks;
+  for (uint32_t i = 0; i < table.count; ++i) {
+    ++stats.entries;
     uintptr_t entry = 0, node = 0, root = 0, script = 0, vtable = 0;
 
-    if (!pointer(array, i * sizeof(uintptr_t), entry)) {
-      return 0;
+    if (!read_field(read, table.array, i * sizeof(uintptr_t), entry)) {
+      return false;
     }
 
     // Null entries/links are legitimate empty objects, but failed reads invalidate uniqueness.
@@ -168,52 +155,69 @@ uintptr_t find_ui_root(
       continue;
     }
 
-    if (!pointer(entry, 0xA0, node)) {
-      return 0;
+    if (!read_field(read, entry, 0xA0, node)) {
+      return false;
     }
 
     if (!node) {
       continue;
     }
 
-    if (!pointer(node, root_offset, root)) {
-      return 0;
+    if (!read_field(read, node, root_offset, root)) {
+      return false;
     }
 
     if (!root) {
       continue;
     }
 
-    if (!pointer(root, 0x118, script)) {
-      return 0;
+    if (!read_field(read, root, 0x118, script)) {
+      return false;
     }
 
     if (!script) {
       continue;
     }
 
-    if (!pointer(script, 0, vtable)) {
-      return 0;
+    if (!read_field(read, script, 0, vtable)) {
+      return false;
     }
 
-    const auto identity = identify_ui_script(module, vtable, read, name, cache);
-
-    if (identity == UiIdentity::unknown) {
-      return 0;
+    for (auto& target : targets) {
+      if (target.invalid) {
+        continue;
+      }
+      const auto identity = identify_ui_script(module, vtable, read, target.name, &target.cache);
+      if (identity == UiIdentity::other) {
+        continue;
+      }
+      if (identity == UiIdentity::unknown || target.root) {
+        target.invalid = true;
+        target.root = 0;
+      } else {
+        target.root = root;
+      }
     }
-
-    if (identity == UiIdentity::other) {
-      continue;
-    }
-
-    if (found) {
-      return 0;
-    }
-
-    found = root;
   }
+  return true;
+}
 
-  return found;
+uintptr_t find_ui_root(
+  uintptr_t module,
+  const MemoryReader& read,
+  std::string_view name,
+  UiIdentityCache* cache,
+  UiLayout layout
+) {
+  if (!module || !cache) {
+    return 0;
+  }
+  const auto table = read_ui_table(cache->root_slot, read);
+  UiTarget target{name, *cache};
+  if (!table || !walk_ui_table(*table, module, layout, read, {&target, 1}, cache->stats)) {
+    return 0;
+  }
+  return target.root;
 }
 
 // The game's loaded image survives this observer. Cache only non-writable image sections.

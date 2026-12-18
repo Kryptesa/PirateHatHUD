@@ -19,7 +19,7 @@ public:
 
   bool start(const UiRootLocation& location);
 
-  void poll();
+  UiPollStats poll();
 
   void stop() noexcept;
 
@@ -28,6 +28,10 @@ public:
   Subscription subscribe(std::function<void(const MinimapStateChanged&)> callback);
 
 private:
+  friend UiPollResult poll_ui(MinimapObserver&, MenuObserver&);
+  detail::UiBinding binding();
+  void publish(MinimapState state, bool layout_changed);
+
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

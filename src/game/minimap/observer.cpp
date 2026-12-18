@@ -1,6 +1,7 @@
 #include "game/minimap_observer.hpp"
 #include "game/minimap/memory.hpp"
-#include "game/shared/memory_reader.hpp"
+#include "game/shared/ui_poll.hpp"
+#include <functional>
 
 namespace phi {
 struct MinimapObserver::Impl {
@@ -50,26 +51,33 @@ bool MinimapObserver::start(const UiRootLocation& location) {
   return impl_->running;
 }
 
-void MinimapObserver::poll() {
+detail::UiBinding MinimapObserver::binding() {
+  return {impl_->running ? impl_->module : 0, impl_->identities, impl_->layout_selection};
+}
+
+UiPollStats MinimapObserver::poll() {
+  impl_->identities.stats = {};
   const auto previous_layout = impl_->layout_selection.layout();
   impl_->sampled = MinimapState::unknown;
   if (impl_->running) {
+    detail::UiMemoryReader read(impl_->identities.stats);
     impl_->sampled = impl_->layout_selection.sample(
       detail::UiLayoutSelection::Clock::now(),
       MinimapState::unknown,
       [&](detail::UiLayout layout) {
-        return detail::sample_minimap(
-          impl_->module,
-          detail::read_memory,
-          &impl_->identities,
-          layout
-        );
+        return detail::sample_minimap(impl_->module, std::ref(read), &impl_->identities, layout);
       }
     );
   }
 
+  publish(impl_->sampled, previous_layout != impl_->layout_selection.layout());
+  return impl_->identities.stats;
+}
+
+void MinimapObserver::publish(MinimapState state, bool layout_changed) {
+  impl_->sampled = state;
   const auto layout = impl_->layout_selection.layout();
-  if (impl_->logger && layout && layout != previous_layout) {
+  if (impl_->logger && layout && layout_changed) {
     impl_->logger(
       LogLevel::info,
       *layout == detail::UiLayout::original

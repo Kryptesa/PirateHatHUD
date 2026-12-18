@@ -1,5 +1,9 @@
 #include "game/minimap/memory.hpp"
 #include "game/minimap_observer.hpp"
+#include "game/menu/memory.hpp"
+#include "game/menu_observer.hpp"
+#include "game/shared/ui_poll.hpp"
+#include <iostream>
 #include <array>
 #include <cstring>
 #include <limits>
@@ -90,6 +94,163 @@ int test_layout(phi::detail::UiLayout layout, uintptr_t name_offset) {
   CHECK(sample() == MinimapState::visible);
   const auto wrong_layout = expanded ? detail::UiLayout::original : detail::UiLayout::expanded;
   CHECK(detail::sample_minimap(module, read, &location, wrong_layout) == MinimapState::unknown);
+  // Replay the same memory through separate and shared paths. Keep mutations
+  // local so the original canvas and ancestor regression cases run unchanged.
+  {
+    using namespace std::chrono_literals;
+    const auto original = memory;
+    const auto other_offset = expanded ? 0x10 : 0x28;
+    constexpr uint32_t count = 146;
+    put(owner + 0x30EC0, count);
+    memory[module + 0x2010].resize(96);
+    const auto script = [&](uintptr_t vtable, uint32_t rva, const char* name) {
+      ptr(vtable - 8, module + rva);
+      put(module + rva, std::array<uint32_t, 6>{1, 0, 0, rva + 0x100, 0, rva});
+      std::array<char, 96> bytes{};
+      std::memcpy(bytes.data(), name, std::strlen(name) + 1);
+      put(module + rva + 0x110, bytes);
+    };
+    script(0x710000, 0x3000, detail::kMenuScript);
+    script(0x720000, 0x4000, "Other");
+    for (uint32_t i = 0; i < count; ++i) {
+      const auto offset = i * 0x400u;
+      ptr(0x200000 + i * 8, 0x300000 + offset);
+      ptr(0x3000A0 + offset, 0x400000 + offset);
+      ptr(0x400000 + offset + root_offset, 0x500000 + offset);
+      ptr(0x400000 + offset + other_offset, 0);
+      ptr(0x500118 + offset, 0x600000 + offset);
+      ptr(0x600000 + offset, i == 0 ? 0x700000 : i == 1 ? 0x710000 : 0x720000);
+    }
+    constexpr uintptr_t menu_root = 0x500400;
+    detail::UiIdentityCache map_cache, menu_cache;
+    map_cache.root_slot = menu_cache.root_slot = location.root_slot;
+    map_cache.immutable_ranges = menu_cache.immutable_ranges = {
+      {0x6FFFF8, 0x20010},
+      {module + 0x1000, 0x4000},
+    };
+    detail::UiLayoutSelection map_selection, menu_selection;
+    auto time = detail::UiLayoutSelection::Clock::time_point{};
+    UiPollStats stats;
+    auto pair = [&](const detail::MemoryReader& reader) {
+      stats = {};
+      return detail::sample_ui_pair(
+        {module, map_cache, map_selection},
+        {module, menu_cache, menu_selection},
+        time,
+        reader,
+        stats
+      );
+    };
+    auto shared = pair(read);
+    CHECK(shared.minimap == MinimapState::visible && shared.menu_root == menu_root);
+    CHECK(stats.walks == 2 && stats.shared_walks == 2);
+    CHECK(map_selection.layout() == layout && menu_selection.layout() == layout);
+
+    reads = 0;
+    const auto single_map = detail::sample_minimap(module, read, &map_cache, layout);
+    const auto single_menu = detail::find_menu_root(module, read, &menu_cache, layout);
+    const auto independent_reads = reads;
+    reads = 0;
+    shared = pair(read);
+    CHECK(shared.minimap == single_map && shared.menu_root == single_menu);
+    CHECK(stats.walks == 1 && stats.shared_walks == 1 && stats.entries == count);
+    CHECK(independent_reads == reads + 5 * count);
+    std::cout << "146 entries: separate=" << independent_reads << ", paired=" << reads << '\n';
+
+    // A readable null is an empty slot. Read failures in a private canvas field
+    // must not discard the independently resolved menu.
+    ptr(0x200010, 0);
+    shared = pair(read);
+    CHECK(shared.minimap == single_map && shared.menu_root == single_menu);
+    ptr(0x200010, 0x300800);
+    failed = body + 0x97;
+    shared = pair(read);
+    CHECK(shared.minimap == MinimapState::unknown && shared.menu_root == single_menu);
+    failed = 0;
+    time += 100ms;
+
+    // Reordering and a changed ancestor must both be observed on the very next turn.
+    std::swap(memory[0x200000], memory[0x200008]);
+    put(body + 0x97, uint8_t{0x79});
+    shared = pair(read);
+    CHECK(shared.minimap == MinimapState::hidden && shared.menu_root == menu_root);
+    put(body + 0x97, uint8_t{0x59});
+
+    // Reuse a live script address, changing only its vtable. Ambiguity is per type.
+    ptr(0x600800, 0x710000);
+    shared = pair(read);
+    CHECK(shared.menu_root == 0 && shared.minimap == MinimapState::visible);
+    CHECK(!menu_selection.layout() && map_selection.layout() == layout);
+    ptr(0x600800, 0x700000);
+    time += 100ms;
+    shared = pair(read);
+    CHECK(shared.minimap == MinimapState::unknown && shared.menu_root == menu_root);
+    CHECK(stats.walks == 2);
+    ptr(0x600800, 0x720000);
+
+    // Independent layout recovery must not traverse either layout twice.
+    ptr(0x400400 + root_offset, 0);
+    ptr(0x400400 + other_offset, menu_root);
+    time += 100ms;
+    shared = pair(read);
+    CHECK(shared.minimap == MinimapState::visible && shared.menu_root == menu_root);
+    CHECK(map_selection.layout() == layout && menu_selection.layout() == wrong_layout);
+    CHECK(stats.walks == 2 && stats.shared_walks == 2);
+    shared = pair(read);
+    CHECK(stats.walks == 2 && stats.shared_walks == 0 && shared.minimap_only_walks == 1);
+    ptr(0x400400 + root_offset, menu_root);
+    ptr(0x400400 + other_offset, 0);
+    time += 100ms;
+    shared = pair(read);
+    CHECK(shared.minimap == single_map && shared.menu_root == single_menu);
+    CHECK(stats.walks == 2 && stats.shared_walks == 1);
+
+    // A failed shared path after both matches invalidates the entire layout.
+    failed = 0x500918;
+    shared = pair(read);
+    CHECK(shared.minimap == MinimapState::unknown && shared.menu_root == 0);
+    failed = 0;
+
+    // Change the header after both roots have already been read.
+    for (const auto address : {owner + 0x30EB8, owner + 0x30EC0, owner - 0x10000}) {
+      time += 100ms;
+      shared = pair(read);
+      CHECK(shared.minimap == single_map && shared.menu_root == single_menu);
+      unsigned seen = 0;
+      shared = pair([&](uintptr_t at, void* out, size_t size) {
+        if (!read(at, out, size)) {
+          return false;
+        }
+        if (at == address && ++seen == 2) {
+          static_cast<uint8_t*>(out)[0] ^= 1;
+        }
+        return true;
+      });
+      CHECK(seen == 2);
+      CHECK(shared.minimap == MinimapState::unknown && shared.menu_root == 0);
+      CHECK(!map_selection.layout() && !menu_selection.layout());
+      reads = 0;
+      shared = pair(read);
+      CHECK(!reads && !stats.walks);
+    }
+    // The same root and immutable locator can point at a writable type name.
+    // Switching the name after warmup must not admit a stale menu.
+    map_cache.types.clear();
+    menu_cache.types.clear();
+    map_cache.immutable_ranges = menu_cache.immutable_ranges = {
+      {0x6FFFF8, 0x20010},
+      {module + 0x1000, 0x2100},
+    };
+    time += 100ms;
+    shared = pair(read);
+    CHECK(shared.menu_root == single_menu && shared.minimap == single_map);
+    memory[module + 0x3110][0] ^= 1;
+    shared = pair(read);
+    CHECK(shared.menu_root == 0 && shared.minimap == single_map);
+
+    memory = original;
+  }
+
   if (expanded) {
     const uintptr_t other_name_offset = name_offset == 0x100 ? 0x108 : 0x100;
     ptr(view + other_name_offset, 0xD02000);
@@ -256,6 +417,9 @@ int main() {
   unsigned changes = 0;
   auto subscription = observer.subscribe([&](const auto&) { ++changes; });
   CHECK(!observer.start(ui_root));
+  MenuObserver menu;
+  const auto pair = poll_ui(observer, menu);
+  CHECK(!pair.stats.walks && !pair.menu.captured && menu.state() == MenuState::unknown);
   observer.poll();
   CHECK(observer.state() == MinimapState::unknown);
   CHECK(changes == 0);

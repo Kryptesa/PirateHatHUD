@@ -4,6 +4,8 @@
 #include "game/shared/ui_memory.hpp"
 
 namespace phi::detail {
+inline constexpr char kMenuScript[] = ".?AVUIGamePlayControl_Root_MainMenu@uiCommonScript@pa@@";
+
 uintptr_t find_menu_root(
   uintptr_t module,
   const MemoryReader& read,

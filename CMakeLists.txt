@@ -67,7 +67,7 @@ target_include_directories(imgui_static PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURC
 target_compile_definitions(imgui_static PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 
 add_library(game_observers STATIC src/game/treasure/observer.cpp src/game/treasure/memory.cpp src/game/minimap/observer.cpp
-  src/game/menu/observer.cpp src/game/shared/ui_memory.cpp src/game/minimap/memory.cpp src/game/menu/memory.cpp
+  src/game/menu/observer.cpp src/game/shared/ui_poll.cpp src/game/shared/ui_memory.cpp src/game/minimap/memory.cpp src/game/menu/memory.cpp
   src/game/audio/observer.cpp src/game/audio/memory.cpp src/game/audio/scan.cpp
   src/game/range/modifier.cpp src/game/range/memory.cpp src/game/range/scan.cpp
   src/game/shared/memory_reader.cpp src/game/shared/address.cpp src/game/treasure/scan.cpp src/game/menu/scan.cpp src/game/shared/ui_root_scan.cpp src/pattern_scan.cpp)
@@ -109,7 +109,7 @@ target_link_libraries(rml_editor PRIVATE RmlUi::Core imgui_static d3d12 d3dcompi
 phi_check_target(rml_editor RmlUi::Core imgui_static d3d12 d3dcompiler)
 
 add_library(PirateHatHUD SHARED "${CMAKE_CURRENT_BINARY_DIR}/generated/icon.rc"
-  src/main.cpp src/app.cpp src/app/diagnostics.cpp src/overlay.cpp
+  src/main.cpp src/app.cpp src/app/diagnostics.cpp src/app/ui_schedule_trial.cpp src/overlay.cpp
   src/render/dxgi_hooks.cpp src/render/dxgi_probe.cpp src/render/dxgi_swapchains.cpp
   src/render/dxgi_diagnostics.cpp src/render/dx12_renderer.cpp src/render/dx12_frames.cpp
   src/render/dx12_texture.cpp src/render/dx12_hdr.cpp src/render/hdr_bytecode.cpp

@@ -2,6 +2,7 @@
 #include "platform/config.hpp"
 #include "platform/logger.hpp"
 #include <tlhelp32.h>
+#include <algorithm>
 #include <initializer_list>
 #include <cstdio>
 #include <cstdint>
@@ -11,6 +12,17 @@
 
 namespace phi {
 namespace {
+double worker_cpu_ms() {
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) {
+    return -1;
+  }
+  const auto ticks = [](FILETIME t) {
+    return (uint64_t{t.dwHighDateTime} << 32) | t.dwLowDateTime;
+  };
+  return static_cast<double>(ticks(kernel) + ticks(user)) / 10000.;
+}
+
 std::wstring module_path(HMODULE module) {
   std::wstring path(32768, L'\0');
   const auto length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
@@ -148,6 +160,78 @@ void log_settings(const Config& config) {
   log(LogLevel::debug, message);
 }
 } // namespace
+
+void PollDiagnostics::begin(bool enabled) {
+  if (!enabled) {
+    if (polls_ || previous_ != Clock::time_point{}) {
+      *this = {};
+    }
+    return;
+  }
+  mark_ = Clock::now();
+  if (!polls_) {
+    start_ = mark_;
+    start_cpu_ms_ = worker_cpu_ms();
+  }
+  ++polls_;
+}
+
+void PollDiagnostics::record(Clock::duration& total, UiPollStats stats) {
+  if (!polls_) {
+    return;
+  }
+  const auto now = Clock::now();
+  total += now - mark_;
+  mark_ = now;
+  ui_ += stats;
+}
+
+void PollDiagnostics::end() {
+  if (!polls_) {
+    return;
+  }
+  if (previous_ != Clock::time_point{}) {
+    max_gap_ = std::max(max_gap_, mark_ - previous_);
+  }
+  previous_ = mark_;
+  const auto elapsed = mark_ - start_;
+  if (elapsed < std::chrono::seconds(5)) {
+    return;
+  }
+  const auto ms = [](Clock::duration dt) {
+    return std::chrono::duration<double, std::milli>(dt).count();
+  };
+  const auto cpu = worker_cpu_ms();
+  const double used = start_cpu_ms_ >= 0 && cpu >= start_cpu_ms_ ? cpu - start_cpu_ms_ : -1;
+  char summary[512]{};
+  std::snprintf(
+    summary,
+    sizeof(summary),
+    "Observer P3: elapsed_ms=%.1f worker_cpu_ms=%.1f polls=%u max_gap_ms=%.2f "
+    "treasure_ms=%.2f ui_ms=%.2f audio_ms=%.2f "
+    "ui_walks=%u shared_walks=%u entries=%u reads=%u cold_queries=%u "
+    "boundary_queries=%u rejected=%u copy_failures=%u",
+    ms(elapsed),
+    used,
+    polls_,
+    ms(max_gap_),
+    ms(treasure),
+    ms(ui),
+    ms(audio),
+    ui_.walks,
+    ui_.shared_walks,
+    ui_.entries,
+    ui_.reads,
+    ui_.cold_queries,
+    ui_.boundary_queries,
+    ui_.rejected,
+    ui_.copy_failures
+  );
+  log(LogLevel::debug, summary);
+  const auto last = mark_;
+  *this = {};
+  previous_ = last;
+}
 
 void log_startup_diagnostics(HMODULE module, const Config& config) {
   log_environment();

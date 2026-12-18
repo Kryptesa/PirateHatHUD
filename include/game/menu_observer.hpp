@@ -17,7 +17,8 @@ public:
 
   bool start(const UiRootLocation& location);
 
-  void poll();
+  bool capture_pending() const noexcept;
+  MenuPoll poll();
 
   ObserverStopResult stop() noexcept;
 
@@ -26,6 +27,11 @@ public:
   Subscription subscribe(std::function<void(const MenuStateChanged&)> callback);
 
 private:
+  friend UiPollResult poll_ui(MinimapObserver&, MenuObserver&);
+  detail::UiBinding binding();
+  MenuPoll sample(uintptr_t root);
+  void publish(bool layout_changed);
+
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

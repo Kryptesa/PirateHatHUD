@@ -446,6 +446,7 @@ struct RmlEditor::Impl final : Rml::SystemInterface, Rml::EventListener {
       if (generation && !load()) {
         return false;
       }
+      reported = false;
       generation = epoch;
       configure();
       context->Update();

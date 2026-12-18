@@ -238,11 +238,30 @@ int main() {
   CHECK(detail::find_menu_root(module + 0x100000, read, &cache) == 0);
   CHECK(detail::find_menu_root(module, read, &cache) == 0x500000);
 
+  // Shadow a cached target. Even checking its complete path and the table header
+  // cannot establish uniqueness if a different slot changes below its entry.
+  put(0x50025B, uint8_t{0});
+  const auto cached_menu = [&] {
+    // Model a lookup restricted to the previously matched slot. The resolver
+    // still reads the real table header, target links, type and state.
+    const auto target_only = [&](uintptr_t address, void* out, size_t size) {
+      if (address == 0x200008 && size == sizeof(uintptr_t)) {
+        std::memset(out, 0, size);
+        return true;
+      }
+      return read(address, out, size);
+    };
+    const auto root = detail::find_menu_root(module, target_only, &cache);
+    return root == 0x500000 ? detail::sample_menu(root, 0x25B, read) : MenuState::unknown;
+  };
+  CHECK(cached_menu() == MenuState::closed);
   failed = 0x510118;
+  CHECK(cached_menu() == MenuState::closed);
   CHECK(detail::find_menu_root(module, read, &cache) == 0);
 
   failed = 0;
   ptr(0x610000, 0x700000); // Duplicate introduced after warming the cache.
+  CHECK(cached_menu() == MenuState::closed);
   CHECK(detail::find_menu_root(module, read, &cache) == 0);
 
   ptr(0x200008, 0); // Removing the duplicate must restore the unique root.
@@ -254,7 +273,11 @@ int main() {
   ptr(0x200000, 0x300000);
   ptr(0x400010, 0x520000); // Replaced heap root with the same immutable script type.
   ptr(0x520118, 0x600000);
+  put(0x52025B, uint8_t{1});
+  CHECK(detail::sample_menu(0x500000, 0x25B, read) == MenuState::closed);
+  CHECK(cached_menu() == MenuState::unknown);
   CHECK(detail::find_menu_root(module, read, &cache) == 0x520000);
+  CHECK(detail::sample_menu(0x520000, 0x25B, read) == MenuState::open);
 
   // A writable type name is re-read even when vtable/locator storage is immutable.
   detail::UiIdentityCache partial_cache;
@@ -295,7 +318,9 @@ int main() {
 
   const auto uncached_reads = reads;
   reads = 0;
+  cache.stats = {};
   CHECK(detail::find_menu_root(module, read, &cache) == 0x520000);
+  CHECK(cache.stats.walks == 1 && cache.stats.entries == other_entries + 1);
   CHECK(uncached_reads == reads + (other_entries + 1) * 3);
 
   std::cout << "257-entry menu identity read calls: uncached=" << uncached_reads
@@ -312,9 +337,13 @@ int main() {
   CHECK(detail::menu_poll_state(MenuState::closed, before, after) == MenuState::closed);
 
   // Rapid open/close before a poll still publishes open once and cancels return eligibility.
+  CHECK(!capture.pending_since(after));
   capture.record(true);
+  CHECK(capture.pending_since(after));
   capture.record(false);
+  CHECK(capture.pending_since(after));
   before = capture.take();
+  CHECK(!capture.pending_since(before));
   after = capture.take();
   CHECK(detail::menu_poll_state(MenuState::closed, before, after) == MenuState::open);
 
@@ -332,7 +361,9 @@ int main() {
   // A closing pre-instruction callback during sample defers publication.
   before = capture.take();
   capture.record(false);
+  CHECK(capture.pending_since(before));
   after = capture.take();
+  CHECK(!capture.pending_since(after));
   CHECK(!detail::menu_poll_state(MenuState::closed, before, after));
 
   // A late callback remains available to the next poll.

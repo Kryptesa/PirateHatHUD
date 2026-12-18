@@ -4,15 +4,24 @@
 #include <cstring>
 
 namespace phi::detail {
-// Follow the native canvas binding and its live ancestors.
 MinimapState sample_minimap(
   uintptr_t module,
   const MemoryReader& read,
   UiIdentityCache* cache,
   UiLayout layout
 ) {
-  constexpr char root_type[] = ".?AVUIGamePlayControlRootMiniMap@uiCommonScript@pa@@";
-  const auto root = find_ui_root(module, read, root_type, cache, layout);
+  return sample_minimap_root(
+    find_ui_root(module, read, kMinimapScript, cache, layout),
+    read,
+    layout
+  );
+}
+
+// Follow the native canvas binding and its live ancestors on every sample.
+MinimapState sample_minimap_root(uintptr_t root, const MemoryReader& read, UiLayout layout) {
+  if (!root) {
+    return MinimapState::unknown;
+  }
   const auto expanded = layout == UiLayout::expanded;
   const auto definition_shift = expanded ? 8u : 0u;
   const auto canvas_offset = expanded ? 0x410u : 0x3F0u;

@@ -183,6 +183,12 @@ UiRootLocation resolve_ui_root() {
   return {};
 }
 
+UiPollResult poll_ui(MinimapObserver& minimap, MenuObserver& menu) {
+  step("ui_poll");
+  const auto map = minimap.poll();
+  return {map, menu.poll(), map.walks};
+}
+
 struct MenuObserver::Impl {
   Signal<MenuStateChanged> changes;
   bool stopped = false;
@@ -205,9 +211,14 @@ bool MenuObserver::start(const UiRootLocation& location) {
   return false;
 }
 
-void MenuObserver::poll() {
+bool MenuObserver::capture_pending() const noexcept {
+  return false;
+}
+
+MenuPoll MenuObserver::poll() {
   step("menu_poll");
   impl_->changes.publish({MenuState::unknown, scenario.menu_state});
+  return {};
 }
 
 ObserverStopResult MenuObserver::stop() noexcept {
@@ -252,9 +263,10 @@ bool MinimapObserver::start(const UiRootLocation& location) {
   return true;
 }
 
-void MinimapObserver::poll() {
+UiPollStats MinimapObserver::poll() {
   step("minimap_poll");
   impl_->changes.publish({MinimapState::unknown, scenario.minimap_state});
+  return {};
 }
 
 void MinimapObserver::stop() noexcept {
@@ -728,6 +740,24 @@ int main() {
     CHECK(run() == AppExitDisposition::unload_allowed);
     CHECK(std::ranges::count(scenario.messages, before_hooks) == (show_icon ? 1 : 0));
     CHECK(std::ranges::count(scenario.messages, after_hooks) == (show_icon ? 1 : 0));
+  }
+
+  // A missed close in a trial must not delay the real HUD, suppress a sound
+  // or make a second pass over either observer.
+  for (const auto level : {phi::LogLevel::info, phi::LogLevel::debug}) {
+    scenario = {};
+    scenario.log_level = level;
+    scenario.treasure_states.assign(4, phi::TreasureState::active);
+    scenario.edit_settings = [](phi::LiveSettings&, unsigned turn) {
+      scenario.menu_state = turn < 3 ? phi::MenuState::open : phi::MenuState::closed;
+      scenario.minimap_state = turn < 3 ? phi::MinimapState::hidden : phi::MinimapState::visible;
+    };
+    CHECK(run() == AppExitDisposition::unload_allowed);
+    CHECK(std::ranges::count(scenario.calls, "ui_poll") == 4);
+    CHECK(std::ranges::count(scenario.calls, "menu_poll") == 4);
+    CHECK(std::ranges::count(scenario.calls, "minimap_poll") == 4);
+    CHECK(scenario.hud_publications == HudPublications({{0, false}, {3, true}}));
+    CHECK(scenario.sound_play_polls == std::vector<unsigned>{3});
   }
 
   scenario = {};

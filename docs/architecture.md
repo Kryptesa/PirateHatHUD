@@ -74,11 +74,24 @@ in the same task, including any constraints passed to delegated agents.
   Each observer copies those values, maintains its own identity cache and confirms
   its UI layout independently from live objects. An unavailable location leaves
   both states unknown and prevents installation of menu hooks.
+  The owner calls `poll_ui(minimap, menu)` from `game/ui_root.hpp`.
+  `game/shared/ui_poll` shares a table snapshot and at most one walk per
+  requested layout for the duration of this call. Both observers classify
+  each script independently. The normal case is one traversal. Recovery and
+  different selected layouts can require two. Standalone observers retain
+  their own `poll()` paths when the other feature is unavailable.
   The audio observer validates its two settings-manager candidates independently
   of the UI. Layout discovery retries during owner-thread polling.
   A shared `MemoryReader` callback allows simulated-memory tests to exercise
-  the same compiled implementation as production. Observer files own lifecycle
-  and event publication, while memory files own traversal and state interpretation.
+  the same compiled implementation as production. For a read within one resident
+  page, the reader checks its current protection with `QueryWorkingSetEx`.
+  A missing working-set entry or a request spanning pages requires a committed,
+  readable region covering the entire request, verified with `VirtualQuery`.
+  Failed queries reject the read. Every copy requires `ReadProcessMemory` to
+  succeed with the full byte count. The UI reader counts requests and fallbacks
+  without caching page permissions or sampled values.
+  Observer files own lifecycle and event publication, while memory files own
+  traversal and state interpretation.
   These directories remain one `game` module and one static library: they do not
   introduce new dependency boundaries. The architecture checker already classifies
   nested paths and continues to reject game dependencies on configuration or graphics.
@@ -151,7 +164,17 @@ in the same task, including any constraints passed to delegated agents.
   count under the logger lock and releases the lock before clipboard access.
 - `app`: composition, polling and exception-safe shutdown. The checker classifies
   `include/app/` and `src/app/` as application internals. `app/diagnostics` reports
-  the environment, settings and loaded graphics modules. `main.cpp` starts the
+  the environment, settings and loaded graphics modules.
+  `app/ui_schedule_trial` compares alternative UI sampling schedules at debug
+  and trace levels. The owner checks pending menu captures without consuming
+  them before the two UI reads. Only the real menu poll drains the latch. It
+  reports capture, race and root replacement flags without exposing addresses.
+  Trials replay the same observations and timestamps through private copies of
+  the indicator and sound policies. They never read game memory, invoke hooks,
+  dispatch events or issue HUD or playback requests. A settings change or leaving
+  debug mode discards trial state. Logging summaries retains the trial deadlines,
+  cooldowns and readiness history. The reference polling order stays unchanged.
+  `main.cpp` starts the
   worker and unloads only when the application explicitly permits it.
   App maps settings to a renderer-owned draft and publishes the live HUD independently.
   After processing input the renderer applies preview visibility and geometry to a
@@ -407,6 +430,14 @@ MenuObserver resolves Root_MainMenu by exact script MSVC RTTI in the current UI 
 using a unique RIP-relative launcher store signature for the UI root slot.
 Menu and minimap share `game/shared/ui_memory` for bounded exact RTTI traversal and
 immutable image classification caches. Neither uses a fixed outer array index.
+A shared lookup follows the live owner and array, validates the requested
+layouts and checks the owner, array and count again before accepting results.
+A changed header discards both results, clears the hook filter and schedules
+rediscovery. This check cannot detect an in-place mutation that preserves the
+header. A broken shared link invalidates that layout for both targets. A
+duplicate type or failed minimap canvas check affects only its own target.
+Resolved roots are never reused for discovery on another turn. The menu hook
+still uses the latest root solely to filter incoming captures.
 The menu state displacement is extracted from the two exact MOV encodings and
 must agree; startup and every poll sample that field, including an open menu.
 A unique executable instruction pair (clear RCX / set RBX, delta 0x141) is required.
@@ -453,7 +484,8 @@ override unchanged. Graphics cleanup remains safe after a skipped start.
 
 With the icon enabled, the application publishes an initial `HudState` before
 starting graphics hooks. Each loop polls the optional radius modifier, treasure,
-minimap, menu and optional audio observer in that order. It advances the indicator
+the paired UI observers and optional audio observer in that order. The pair
+collects both states before dispatching minimap then menu changes. It advances the indicator
 timer and processes the toggle before comparing visibility, position and scale
 with the last published snapshot. Only a change requires another publication.
 An unload request then exits the loop before sound playback. The game's +25B

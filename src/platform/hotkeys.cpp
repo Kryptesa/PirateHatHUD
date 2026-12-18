@@ -1,6 +1,7 @@
 #include "platform/hotkeys.hpp"
 #include "platform/logger.hpp"
 #include <windows.h>
+#include <cstdio>
 
 namespace phi {
 namespace {
@@ -61,7 +62,18 @@ void drain_messages(Registration& state, HotkeyActions* actions) {
   MSG message{};
   while (PeekMessageW(&message, nullptr, WM_HOTKEY, WM_HOTKEY, PM_REMOVE)) {
     if (actions) {
-      actions->toggle |= state.toggle_registered && message.wParam == state.toggle_id;
+      if (state.toggle_registered && message.wParam == state.toggle_id) {
+        actions->toggle = true;
+        // MSG.time and GetTickCount use the same wrapping millisecond counter.
+        char line[96]{};
+        std::snprintf(
+          line,
+          sizeof(line),
+          "Toggle WM_HOTKEY dequeued: queue_ms=%lu",
+          GetTickCount() - message.time
+        );
+        log(LogLevel::debug, line);
+      }
       actions->unload |= state.unload_registered && message.wParam == state.unload_id;
     }
   }

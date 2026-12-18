@@ -7,9 +7,7 @@ uintptr_t find_menu_root(
   UiIdentityCache* cache,
   UiLayout layout
 ) {
-  constexpr char name[] = ".?AVUIGamePlayControl_Root_MainMenu@uiCommonScript@pa@@";
-
-  return find_ui_root(module, read, name, cache, layout);
+  return find_ui_root(module, read, kMenuScript, cache, layout);
 }
 
 MenuState sample_menu(uintptr_t root, uintptr_t state_offset, const MemoryReader& read) {

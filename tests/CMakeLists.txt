@@ -251,14 +251,21 @@ set_tests_properties(
 # App
 add_executable(app_tests app/app_tests.cpp
   "${PROJECT_SOURCE_DIR}/src/app.cpp"
-  "${PROJECT_SOURCE_DIR}/src/app/diagnostics.cpp")
+  "${PROJECT_SOURCE_DIR}/src/app/diagnostics.cpp"
+  "${PROJECT_SOURCE_DIR}/src/app/ui_schedule_trial.cpp")
 target_link_libraries(app_tests PRIVATE treasure_indicator version)
 target_compile_definitions(app_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
   PHI_VERSION="${PROJECT_VERSION}")
 add_test(NAME app_tests COMMAND app_tests)
 
+add_executable(ui_schedule_trial_tests app/ui_schedule_trial_tests.cpp
+  "${PROJECT_SOURCE_DIR}/src/app/ui_schedule_trial.cpp")
+target_link_libraries(ui_schedule_trial_tests PRIVATE treasure_indicator)
+add_test(NAME ui_schedule_trial_tests COMMAND ui_schedule_trial_tests)
+
 set_tests_properties(
   app_tests
+  ui_schedule_trial_tests
   PROPERTIES LABELS app)
 
 set_tests_properties(
