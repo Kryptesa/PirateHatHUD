@@ -5,7 +5,7 @@ namespace phi::render {
 
 // HDR10 uses Rec.2020 primaries and ST.2084 with a 10000 cd/m2 reference.
 constexpr char kShader[] = R"(
-cbuffer Placement : register(b0) { float4 rect; uint mode; };
+cbuffer Placement : register(b0) { float4 rect; uint mode; float opacity; };
 Texture2D icon : register(t0);
 SamplerState linear_sampler : register(s0);
 struct Vertex { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -37,7 +37,7 @@ float4 ps_main(Vertex v) : SV_TARGET {
                       0.016391, 0.088013, 0.895595), rgb);
     rgb = pq(rgb * (203.0 / 10000.0));
   }
-  return float4(rgb, c.a);
+  return float4(rgb, c.a * opacity);
 }
 )";
 } // namespace phi::render

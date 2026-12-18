@@ -205,11 +205,15 @@ library API:
   before hook activation. Bytecode survives resize and device replacement; graphics
   callbacks create device resources but never invoke the shader compiler.
 - `image`: WIC decoding of files or the embedded PNG resource into CPU RGBA pixels, independent of DX12 and hooks.
-- `hud_draw`: emits the ImGui draw command using HUD placement and a texture handle.
+- `hud_draw` emits the SDR icon using HUD placement and a texture handle.
+  Both SDR and HDR use the same time-based visibility curve (180 ms in, 140 ms
+  out) and retain the last visible placement through fade-out. The renderer
+  resets transitions when releasing buffers. Detection and sound timing stay
+  independent of opacity.
 - `editor` and `editor_frame` exchange value snapshots and actions between the
   application and renderer. A session generation rejects stale edits. A pending
-  action retains its draft until the application consumes it. RmlUi hides the
-  panel and preview on the release frame for Apply and Cancel. A failed save
+  action retains its draft until the application consumes it. Apply and Cancel
+  stop interaction on release, independently of the visual fade. A failed save
   or logging change restores the same draft with feedback. Window calls,
   UI drawing and application work run outside the exchange lock. A renderer
   fault, shutdown or two seconds without a successful submission ends editing.
@@ -221,6 +225,10 @@ library API:
 - `rml_backend` records only into the HUD command list. Geometry, gradients and
   glyphs use an upload buffer per fenced submission slot. One queue orders
   copies of the panel rectangle and samples of that texture for the glass blur.
+  The panel fades in over 150 ms and out over 100 ms. During transitions the
+  renderer blends the original scene over the finished panel. Closing replays
+  the last CPU batches in the current fenced slot with a fresh scene copy,
+  without keeping input active or running the document again.
   The backend adds no queue, swapchain, window hook or wait. It converts UI
   colors to scRGB or HDR10 in the pixel shader. `editor_color` handles ImGui.
 - `editor_input` attaches a temporary subclass to the existing game window.

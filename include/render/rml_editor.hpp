@@ -26,7 +26,8 @@ public:
   editor_input::PointerEvents* pointer_events() noexcept;
   bool
   draw(EditorPanel& panel, unsigned generation, const EditorTarget& target, EditorAction& action);
-  void record(ID3D12GraphicsCommandList* list, const EditorTarget& target);
+  bool
+  record(ID3D12GraphicsCommandList* list, const EditorTarget& target, bool visible, float seconds);
   void release_gpu() noexcept;
 
 private:

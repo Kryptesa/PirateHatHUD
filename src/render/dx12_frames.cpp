@@ -105,6 +105,8 @@ WaitResult Dx12Renderer::wait_all() {
 
 void Dx12Renderer::release_buffers() {
   rml_editor_.release_gpu();
+  icon_fade_.reset();
+  last_icon_ = {};
   for (auto& frame : frames) {
     frame.buffer.Reset();
   }

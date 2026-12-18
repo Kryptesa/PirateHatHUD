@@ -8,6 +8,7 @@
 #include "render/wait_policy.hpp"
 #include "render/hud_state.hpp"
 #include "render/rml_editor.hpp"
+#include "render/visibility_fade.hpp"
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -26,7 +27,7 @@ enum class ReleaseResult { released, retained };
 
 bool same_device(ID3D12CommandQueue* queue, ID3D12Device* device);
 
-void draw_hud(const HudState& hud, D3D12_GPU_DESCRIPTOR_HANDLE texture);
+void draw_hud(const HudState& hud, D3D12_GPU_DESCRIPTOR_HANDLE texture, float opacity);
 
 // Called under the hook module's graphics mutex. Image/logger are set before hooks start.
 class Dx12Renderer {
@@ -120,6 +121,7 @@ private:
   void draw_hdr(
     ID3D12GraphicsCommandList* list,
     const HudState& hud,
+    float opacity,
     UINT width,
     UINT height,
     DXGI_COLOR_SPACE_TYPE color_space
@@ -140,6 +142,8 @@ private:
   std::vector<unsigned char> editor_font_;
   FontTexture font_texture_;
   RmlEditor rml_editor_;
+  VisibilityFade icon_fade_{0.18f, 0.14f};
+  HudState last_icon_;
   HdrBytecode hdr_bytecode_;
   LogCallback logger_{};
   IDXGISwapChain* swap{};

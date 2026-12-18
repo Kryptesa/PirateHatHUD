@@ -3,6 +3,7 @@
 #include "render/editor_input.hpp"
 #include <imgui.h>
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -27,10 +28,12 @@ bool focused() noexcept {
   return captured != nullptr;
 }
 static PointerEvents pending;
+static float frame_seconds = 1.f / 60.f;
 void button(float x, float y, bool down) {
   pending.push_back({down ? PointerEvent::Kind::press : PointerEvent::Kind::release, x, y});
 }
 void feed(HWND window, PointerEvents* pointer) {
+  ImGui::GetIO().DeltaTime = frame_seconds;
   ImGui::GetIO().MouseDrawCursor = captured == window;
   if (pointer) {
     pointer->clear();
@@ -89,7 +92,16 @@ struct QueueGate {
   }
 };
 
-int check_panel_pixels(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwapChain* swap) {
+struct Sample {
+  int button, icon;
+};
+
+int check_panel_pixels(
+  ID3D12Device* device,
+  ID3D12CommandQueue* queue,
+  IDXGISwapChain* swap,
+  Sample* sample = nullptr
+) {
   ComPtr<IDXGISwapChain3> chain;
   CHECK(SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&chain))));
   ComPtr<ID3D12Resource> target;
@@ -145,6 +157,22 @@ int check_panel_pixels(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwa
   dst.PlacedFootprint = layout;
   list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
   std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+  ComPtr<ID3D12DescriptorHeap> rtv;
+  if (sample) {
+    // Simulate the game's next clean frame without presenting a visible window.
+    D3D12_DESCRIPTOR_HEAP_DESC view{};
+    view.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    view.NumDescriptors = 1;
+    CHECK(SUCCEEDED(device->CreateDescriptorHeap(&view, IID_PPV_ARGS(&rtv))));
+    auto handle = rtv->GetCPUDescriptorHandleForHeapStart();
+    device->CreateRenderTargetView(target.Get(), nullptr, handle);
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    list->ResourceBarrier(1, &barrier);
+    const float black[4]{0, 0, 0, 1};
+    list->ClearRenderTargetView(handle, black, 0, nullptr);
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+  }
   list->ResourceBarrier(1, &barrier);
   CHECK(SUCCEEDED(list->Close()));
   ID3D12CommandList* lists[] = {list.Get()};
@@ -160,6 +188,12 @@ int check_panel_pixels(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwa
   void* data = nullptr;
   CHECK(SUCCEEDED(readback->Map(0, nullptr, &data)));
   const auto* rgba = static_cast<const unsigned char*>(data);
+  if (sample) {
+    sample->button = rgba[600 * layout.Footprint.RowPitch + 1130 * 4];
+    sample->icon = rgba[382 * layout.Footprint.RowPitch + 378 * 4];
+    readback->Unmap(0, nullptr);
+    return 0;
+  }
   // An opaque gold Apply button with a dark label. A fallback or empty
   // command list must not satisfy this just by logging that it was recorded.
   int gold = 0, ink = 0;
@@ -410,12 +444,13 @@ int main() {
   CHECK(editor.poll() == EditorAction::none && editor.values().preview.x == 359);
   CHECK(check_panel_pixels(device.Get(), queue.Get(), swap.Get()) == 0);
   CHECK(click(1173, 607));
-  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
+  // Only the fading icon remains in ImGui. Input and selection handles are gone.
+  CHECK(!io.MouseDrawCursor && ImGui::GetDrawData()->TotalVtxCount == 4);
   CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
-  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
+  CHECK(!io.MouseDrawCursor && ImGui::GetDrawData()->TotalVtxCount == 4);
   CHECK(editor.poll() == EditorAction::apply && editor.values().preview.x == 359);
   CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
-  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
+  CHECK(!io.MouseDrawCursor && ImGui::GetDrawData()->TotalVtxCount == 4);
   editor.feedback(EditorMessage::save_failed);
   CHECK(renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
   CHECK(ImGui::GetDrawData()->TotalVtxCount > 0);
@@ -442,6 +477,39 @@ int main() {
   CHECK(!logged("using ImGui editor"));
   editor.close();
   CHECK(!editor_input::focused());
+  Sample pixels{};
+  const auto sample = [&](float seconds) {
+    editor_input::frame_seconds = seconds;
+    return draw() && check_panel_pixels(device.Get(), queue.Get(), swap.Get(), &pixels) == 0;
+  };
+  CHECK(sample(0.25f));
+  CHECK(editor.show(initial));
+  io.AddMousePosEvent(630, 210);
+  CHECK(sample(0.075f));
+  // Apply can still be transitioning from hover on a quick reopen.
+  CHECK(pixels.button >= 114 && pixels.button <= 128);
+  CHECK(pixels.icon > 90 && pixels.icon < 105);
+  CHECK(sample(0.2f));
+  CHECK(pixels.button >= 231 && pixels.icon == 255);
+  const int full_button = pixels.button;
+  editor.close();
+  CHECK(sample(0.05f));
+  CHECK(!io.MouseDrawCursor && !editor_input::focused());
+  CHECK(std::abs(2 * pixels.button - full_button) <= 2);
+  CHECK(pixels.icon > 170 && pixels.icon < 185);
+  CHECK(sample(0.1f));
+  CHECK(pixels.button == 0 && pixels.icon == 0);
+  // A real detection has no editor. A hidden snapshot may carry new coordinates.
+  editor_input::frame_seconds = 0.09f;
+  const auto sdr = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+  CHECK(renderer.render(swap.Get(), {true, 350, -310, 1.f}, sdr));
+  CHECK(check_panel_pixels(device.Get(), queue.Get(), swap.Get(), &pixels) == 0);
+  CHECK(pixels.button == 0 && pixels.icon == 128);
+  editor_input::frame_seconds = 0.035f;
+  CHECK(renderer.render(swap.Get(), {false, 0, 0, 1.f}, sdr));
+  CHECK(check_panel_pixels(device.Get(), queue.Get(), swap.Get(), &pixels) == 0);
+  CHECK(pixels.button == 0 && pixels.icon == 40);
+  editor_input::frame_seconds = 1.f / 60.f;
   CHECK(renderer.before_resize(swap.Get()));
   CHECK(SUCCEEDED(swap->ResizeBuffers(2, 2560, 1440, DXGI_FORMAT_R8G8B8A8_UNORM, 0)));
   renderer.after_resize(swap.Get(), S_OK);
@@ -463,7 +531,7 @@ int main() {
   const auto fast = editor.poll();
   CHECK(fast == EditorAction::cancel);
   CHECK(io.MousePos.x == 1500 && io.MousePos.y == 800);
-  CHECK(ImGui::GetDrawData()->TotalVtxCount == 0);
+  CHECK(!io.MouseDrawCursor && ImGui::GetDrawData()->TotalVtxCount == 4);
   CHECK(!logged("using ImGui editor"));
   // A failed resize must stay disabled even after a later successful Present.
   CHECK(renderer.before_resize(swap.Get()));

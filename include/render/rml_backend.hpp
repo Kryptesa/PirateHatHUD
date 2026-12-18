@@ -14,7 +14,8 @@ public:
   bool prepare(LogCallback logger);
   void begin();
   bool upload(const EditorTarget& target, D3D12_RECT panel);
-  void record(ID3D12GraphicsCommandList* list, const EditorTarget& target);
+  bool replay(const EditorTarget& target);
+  void record(ID3D12GraphicsCommandList* list, const EditorTarget& target, float opacity);
   void release_gpu() noexcept;
 
   Rml::CompiledGeometryHandle

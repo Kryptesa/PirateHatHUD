@@ -1,5 +1,6 @@
 #include "render/rml_backend.hpp"
 #include "render/editor_panel.hpp"
+#include "render/visibility_fade.hpp"
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 #include <algorithm>
 #include <charconv>
@@ -95,6 +96,7 @@ void feed(
 
 struct RmlEditor::Impl final : Rml::SystemInterface, Rml::EventListener {
   RmlBackend backend;
+  VisibilityFade fade{0.15f, 0.10f};
   editor_input::PointerEvents pointer;
   LogCallback logger{};
   Rml::Context* context{};
@@ -548,17 +550,31 @@ bool RmlEditor::draw(
   return true;
 }
 
-void RmlEditor::record(ID3D12GraphicsCommandList* list, const EditorTarget& target) {
-  impl_->backend.record(list, target);
+bool RmlEditor::record(
+  ID3D12GraphicsCommandList* list,
+  const EditorTarget& target,
+  bool visible,
+  float seconds
+) {
+  if (!impl_ || impl_->failed) {
+    return false;
+  }
+  const float opacity = impl_->fade.advance(visible, seconds);
+  if (opacity <= 0 || (!visible && !impl_->backend.replay(target))) {
+    return false;
+  }
+  impl_->backend.record(list, target, opacity);
   if (!impl_->reported && impl_->logger) {
     impl_->logger(LogLevel::debug, "RmlUi DX12 editor recorded");
     impl_->reported = true;
   }
+  return true;
 }
 
 void RmlEditor::release_gpu() noexcept {
   if (impl_) {
     impl_->backend.release_gpu();
+    impl_->fade.reset();
     impl_->reported = false;
     impl_->failed = false;
   }

@@ -38,6 +38,7 @@ cbuffer UI : register(b0) {
   float2 display;
   uint space, backdrop;
   float2 panelOrigin, panelSize;
+  float opacity;
 };
 ByteAddressBuffer streamData : register(t0);
 Texture2D scene : register(t1);
@@ -82,6 +83,10 @@ float3 outputColor(float3 rgb) {
   return pow((0.8359375+18.8515625*p)/(1+18.6875*p),2523.0/32.0);
 }
 float4 PS(Pixel i):SV_TARGET {
+  if(backdrop==2) {
+    float3 original=scene.Load(int3(i.position.xy-panelOrigin,0)).rgb;
+    return float4(original,1)*(1-opacity);
+  }
   if(backdrop) {
     float2 uv=(i.position.xy-panelOrigin)/panelSize;
     float3 sum=0;
@@ -102,6 +107,8 @@ float4 PS(Pixel i):SV_TARGET {
   }
   if(gradient) c*=shade(i.uv);
   if(space && c.a>0) c.rgb=outputColor(saturate(c.rgb/c.a))*c.a;
+  // Feedback outside the glass rectangle has no saved backdrop to composite over it.
+  if(opacity<1 && (any(i.position.xy<panelOrigin) || any(i.position.xy>=panelOrigin+panelSize))) c*=opacity;
   return c;
 }
 )hlsl";
@@ -266,7 +273,7 @@ bool RmlBackend::initialize(const EditorTarget& target) {
   range.NumDescriptors = 1;
   D3D12_ROOT_PARAMETER params[3]{};
   params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-  params[0].Constants.Num32BitValues = 12;
+  params[0].Constants.Num32BitValues = 13;
   params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
   params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
   params[2].DescriptorTable = {1, &range};
@@ -406,7 +413,16 @@ bool RmlBackend::upload(const EditorTarget& target, D3D12_RECT panel) {
   return true;
 }
 
-void RmlBackend::record(ID3D12GraphicsCommandList* list, const EditorTarget& target) {
+bool RmlBackend::replay(const EditorTarget& target) {
+  // Only replay CPU batches. Never reuse an earlier submission's upload buffer.
+  return gpu_.background && upload(target, panel_);
+}
+
+void RmlBackend::record(
+  ID3D12GraphicsCommandList* list,
+  const EditorTarget& target,
+  float opacity
+) {
   // One queue orders both the copy and the last read of this GPU-only backdrop.
   const auto transition =
     [&](ID3D12Resource* resource, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
@@ -441,6 +457,7 @@ void RmlBackend::record(ID3D12GraphicsCommandList* list, const EditorTarget& tar
     float width, height;
     UINT space, backdrop;
     float left, top, panel_width, panel_height;
+    float opacity;
   };
   auto space = target.space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709
     ? 1u
@@ -459,9 +476,10 @@ void RmlBackend::record(ID3D12GraphicsCommandList* list, const EditorTarget& tar
     float(panel_.left),
     float(panel_.top),
     float(panel_.right - panel_.left),
-    float(panel_.bottom - panel_.top)
+    float(panel_.bottom - panel_.top),
+    opacity
   };
-  list->SetGraphicsRoot32BitConstants(0, 12, &args, 0);
+  list->SetGraphicsRoot32BitConstants(0, 13, &args, 0);
   list->RSSetScissorRects(1, &panel_);
   list->DrawInstanced(3, 1, 0, 0);
   args.backdrop = 0;
@@ -481,6 +499,14 @@ void RmlBackend::record(ID3D12GraphicsCommandList* list, const EditorTarget& tar
     list->SetGraphicsRoot32BitConstants(0, 8, &args, 0);
     list->RSSetScissorRects(1, &rect);
     list->DrawInstanced(batch.count, 1, 0, 0);
+  }
+  if (opacity < 1.f) {
+    // Blend the sharp scene back over the completed glass, text and controls as
+    // a single layer. Fading individual primitives would leave a rectangle of blur.
+    args.backdrop = 2;
+    list->SetGraphicsRoot32BitConstants(0, 1, &args.backdrop, 7);
+    list->RSSetScissorRects(1, &panel_);
+    list->DrawInstanced(3, 1, 0, 0);
   }
   transition(bg, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
 }

@@ -387,8 +387,13 @@ bool Dx12Renderer::render(
   if (!editing) {
     io.MouseDrawCursor = false;
   }
-  if (!hdr) {
-    draw_hud(hud, icon_gpu);
+  // Keep the last displayed position during fade-out, including a moved preview.
+  if (hud.visible) {
+    last_icon_ = hud;
+  }
+  const float icon_opacity = icon_fade_.advance(hud.visible, io.DeltaTime);
+  if (!hdr && icon_opacity > 0) {
+    draw_hud(last_icon_, icon_gpu, icon_opacity);
   }
 
   ImGui::Render();
@@ -458,18 +463,18 @@ bool Dx12Renderer::render(
   auto* srv = srv_heap.Get();
   list->SetDescriptorHeaps(1, &srv);
 
-  if (hdr && hud.visible) {
+  if (hdr && icon_opacity > 0) {
     draw_hdr(
       list.Get(),
-      hud,
+      last_icon_,
+      icon_opacity,
       static_cast<UINT>(buffer_desc.Width),
       buffer_desc.Height,
       color_space
     );
   }
 
-  if (use_rml) {
-    rml_editor_.record(list.Get(), target);
+  if (rml_editor_.record(list.Get(), target, use_rml, io.DeltaTime)) {
     list->SetDescriptorHeaps(1, &srv);
   }
   ExternalTextureDraw external_textures(*draw_data);

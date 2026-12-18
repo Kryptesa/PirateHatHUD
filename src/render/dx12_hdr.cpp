@@ -13,7 +13,7 @@ bool Dx12Renderer::initialize_hdr(DXGI_FORMAT format) {
   range.NumDescriptors = 1;
   D3D12_ROOT_PARAMETER parameters[2]{};
   parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-  parameters[0].Constants.Num32BitValues = 5;
+  parameters[0].Constants.Num32BitValues = 6;
   parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
   parameters[1].DescriptorTable.NumDescriptorRanges = 1;
   parameters[1].DescriptorTable.pDescriptorRanges = &range;
@@ -83,6 +83,7 @@ bool Dx12Renderer::initialize_hdr(DXGI_FORMAT format) {
 void Dx12Renderer::draw_hdr(
   ID3D12GraphicsCommandList* list,
   const HudState& hud,
+  float opacity,
   UINT width,
   UINT height,
   DXGI_COLOR_SPACE_TYPE color_space
@@ -96,6 +97,7 @@ void Dx12Renderer::draw_hdr(
   struct Constants {
     float rect[4];
     UINT mode;
+    float opacity;
   } constants{
     {
       2 * pixels.left / width - 1,
@@ -103,7 +105,8 @@ void Dx12Renderer::draw_hdr(
       2 * pixels.right / width - 1,
       1 - 2 * pixels.bottom / height,
     },
-    color_space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ? 1u : 2u
+    color_space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ? 1u : 2u,
+    opacity
   };
   D3D12_VIEWPORT viewport{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
   D3D12_RECT scissor{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
@@ -111,7 +114,7 @@ void Dx12Renderer::draw_hdr(
   list->RSSetScissorRects(1, &scissor);
   list->SetPipelineState(hdr_pipeline.Get());
   list->SetGraphicsRootSignature(hdr_root.Get());
-  list->SetGraphicsRoot32BitConstants(0, 5, &constants, 0);
+  list->SetGraphicsRoot32BitConstants(0, 6, &constants, 0);
   list->SetGraphicsRootDescriptorTable(1, icon_gpu);
   list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
   list->DrawInstanced(4, 1, 0, 0);

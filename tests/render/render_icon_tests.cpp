@@ -1,6 +1,7 @@
 #include "render/icon_draw_data.hpp"
 #include "render/icon_rect.hpp"
 #include "render/editor_color.hpp"
+#include "render/visibility_fade.hpp"
 
 #define CHECK(c)                                                                                   \
   do {                                                                                             \
@@ -10,6 +11,17 @@
 
 int main() {
   using namespace phi::render;
+  VisibilityFade fade{0.18f, 0.14f};
+  CHECK(fade.advance(false, 1.f) == 0.f);
+  CHECK(fade.advance(true, 0.09f) == 0.5f);
+  CHECK(fade.advance(false, 0.f) == 0.5f);
+  CHECK(fade.advance(false, 0.035f) == 0.15625f);
+  CHECK(fade.advance(true, 0.045f) == 0.5f);
+  CHECK(fade.advance(true, 1.f) == 1.f);
+  CHECK(fade.advance(false, 0.14f) == 0.f);
+  fade.advance(true, 0.18f);
+  fade.reset();
+  CHECK(fade.advance(false, 0.f) == 0.f);
   const auto original = icon_rect({true, 350, -310, 1.0f}, 1440);
   CHECK(original.left == 350 && original.right == 406);
   CHECK(original.top == 1074 && original.bottom == 1130);
