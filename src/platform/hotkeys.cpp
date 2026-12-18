@@ -5,14 +5,30 @@
 
 namespace phi {
 namespace {
+struct BindingRegistration {
+  HotkeyBinding binding;
+  ATOM id = 0;
+  bool registered = false;
+  bool reserved = false;
+
+  void release() {
+    if (registered) {
+      UnregisterHotKey(nullptr, id);
+      registered = false;
+    }
+    if (id) {
+      GlobalDeleteAtom(id);
+      id = 0;
+    }
+  }
+
+  void update(HotkeyBinding next, bool editor_open, const wchar_t* name);
+};
+
 struct Registration {
-  ATOM toggle_id = 0;
-  ATOM unload_id = 0;
-  HotkeyBinding toggle_binding;
-  HotkeyBinding unload_binding;
+  BindingRegistration toggle_key;
+  BindingRegistration unload_key;
   bool active = false;
-  bool toggle_registered = false;
-  bool unload_registered = false;
   detail::ToggleGesture toggle;
   HotkeyPress unload;
 };
@@ -32,12 +48,25 @@ bool uses_polling(HotkeyBinding binding) {
     binding.key == VK_XBUTTON2;
 }
 
-bool register_binding(HotkeyBinding binding, const wchar_t* name, ATOM& id) {
-  if (binding.key == 0 || uses_polling(binding)) {
-    return false;
+void BindingRegistration::update(HotkeyBinding next, bool editor_open, const wchar_t* name) {
+  // RegisterHotKey can take the keystroke away from the editor window.
+  // Resume only after release so a closing keystroke cannot become a hotkey.
+  const bool reserve = (editor_open && detail::editor_uses_binding(next)) ||
+    (reserved && (GetAsyncKeyState(next.key) & 0x8000));
+  if (binding == next && reserved == reserve) {
+    return;
+  }
+  release();
+  binding = next;
+  reserved = reserve;
+  if (reserved || !binding.key || uses_polling(binding)) {
+    return;
   }
   id = GlobalAddAtomW(name);
-  return id && RegisterHotKey(nullptr, id, MOD_NOREPEAT | binding.modifiers, binding.key);
+  registered = id && RegisterHotKey(nullptr, id, MOD_NOREPEAT | binding.modifiers, binding.key);
+  if (!registered) {
+    log(LogLevel::warn, "Windows hotkey registration failed; using key-state polling");
+  }
 }
 
 unsigned held_modifiers() {
@@ -62,7 +91,7 @@ void drain_messages(Registration& state, HotkeyActions* actions) {
   MSG message{};
   while (PeekMessageW(&message, nullptr, WM_HOTKEY, WM_HOTKEY, PM_REMOVE)) {
     if (actions) {
-      if (state.toggle_registered && message.wParam == state.toggle_id) {
+      if (state.toggle_key.registered && message.wParam == state.toggle_key.id) {
         actions->toggle = true;
         // MSG.time and GetTickCount use the same wrapping millisecond counter.
         char line[96]{};
@@ -74,7 +103,7 @@ void drain_messages(Registration& state, HotkeyActions* actions) {
         );
         log(LogLevel::debug, line);
       }
-      actions->unload |= state.unload_registered && message.wParam == state.unload_id;
+      actions->unload |= state.unload_key.registered && message.wParam == state.unload_key.id;
     }
   }
 }
@@ -82,19 +111,9 @@ void drain_messages(Registration& state, HotkeyActions* actions) {
 
 void stop_hotkeys() noexcept {
   auto& state = registration();
-  if (state.toggle_registered) {
-    UnregisterHotKey(nullptr, state.toggle_id);
-  }
-  if (state.unload_registered) {
-    UnregisterHotKey(nullptr, state.unload_id);
-  }
+  state.toggle_key.release();
+  state.unload_key.release();
   drain_messages(state, nullptr);
-  if (state.toggle_id) {
-    GlobalDeleteAtom(state.toggle_id);
-  }
-  if (state.unload_id) {
-    GlobalDeleteAtom(state.unload_id);
-  }
   state = {};
 }
 
@@ -117,37 +136,26 @@ poll_hotkeys(HotkeyBinding toggle, HotkeyBinding unload, bool editor_available, 
     return state.toggle.focus_lost(editor_open);
   }
 
-  if (!state.active || state.toggle_binding != toggle || state.unload_binding != unload) {
-    if (state.active) {
-      stop_hotkeys();
-    }
-    state.active = true;
-    state.toggle_binding = toggle;
-    state.unload_binding = unload;
-    state.toggle_registered = register_binding(toggle, L"PirateHatHUD.Toggle", state.toggle_id);
-    state.unload_registered = register_binding(unload, L"PirateHatHUD.Stop", state.unload_id);
-    const bool fallback = (toggle.key && !uses_polling(toggle) && !state.toggle_registered) ||
-      (unload.key && !uses_polling(unload) && !state.unload_registered);
-    log(
-      fallback ? LogLevel::warn : LogLevel::debug,
-      fallback
-        ? "Windows hotkey registration incomplete; using key-state polling for unavailable bindings"
-        : "Hotkeys configured while game is focused; disabled bindings skipped"
-    );
+  if (state.active && (state.toggle_key.binding != toggle || state.unload_key.binding != unload)) {
+    stop_hotkeys();
   }
+  state.active = true;
+  state.toggle_key.update(toggle, editor_open, L"PirateHatHUD.Toggle");
+  state.unload_key.update(unload, editor_open, L"PirateHatHUD.Stop");
 
   HotkeyActions actions;
   drain_messages(state, &actions);
-  const bool poll_toggle = toggle.key != 0 && (editor_available || !state.toggle_registered);
-  const bool poll_unload = unload.key != 0 && !state.unload_registered;
+  const bool poll_toggle = toggle.key != 0 && (editor_available || !state.toggle_key.registered);
+  const bool poll_unload = unload.key != 0 && !state.unload_key.registered;
   const auto modifiers = poll_toggle || poll_unload ? held_modifiers() : 0;
   if (poll_unload) {
-    actions.unload = state.unload.sample(unload, GetAsyncKeyState(unload.key), modifiers);
+    actions.unload = state.unload.sample(unload, GetAsyncKeyState(unload.key), modifiers) &&
+      !state.unload_key.reserved;
   }
   detail::ToggleInput input;
-  input.binding = toggle;
+  input.binding = state.toggle_key.reserved && !editor_open ? HotkeyBinding{} : toggle;
   input.unload = unload;
-  input.registered = state.toggle_registered;
+  input.registered = state.toggle_key.registered;
   input.editor_available = editor_available;
   input.editor_open = editor_open;
   input.escape_down = (editor_open || editor_available) && (GetAsyncKeyState(VK_ESCAPE) & 0x8000);

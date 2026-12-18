@@ -59,8 +59,9 @@ such as Ctrl+K works the same way. An empty binding disables both gestures.
 
 The editor uses RmlUi with the Gilded and Glass design in the game's DirectX 12
 frame. If the panel cannot render, the Dear ImGui editor takes over. It opens on the
-right and shares the game's window. While editing, Mouse1 is reserved for the
-panel, including when bound to toggle or unload. Close with Escape first.
+right and shares the game's window. While the editor is open, it reserves Mouse1,
+numeric input, editing keys and Ctrl+A, including when bound to toggle or unload.
+Use Escape to close the editor if your binding is reserved.
 Resizing the game window or losing the renderer cancels the draft.
 The editor is available in English only.
 Sound-only sessions and sessions without graphics hooks keep immediate toggling

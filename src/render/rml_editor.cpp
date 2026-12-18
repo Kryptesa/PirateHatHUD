@@ -42,17 +42,60 @@ std::string meters(float value) {
   return std::string(text, result.ptr);
 }
 
-// Forward only events already accepted by the existing game-window input session.
+Rml::Input::KeyIdentifier key_for(int key) {
+  using namespace Rml::Input;
+  switch (key) {
+  case ImGuiKey_Backspace:
+    return KI_BACK;
+  case ImGuiKey_Delete:
+    return KI_DELETE;
+  case ImGuiKey_LeftArrow:
+    return KI_LEFT;
+  case ImGuiKey_RightArrow:
+    return KI_RIGHT;
+  case ImGuiKey_Home:
+    return KI_HOME;
+  case ImGuiKey_End:
+    return KI_END;
+  case ImGuiKey_Tab:
+    return KI_TAB;
+  case ImGuiKey_A:
+    return KI_A;
+  case ImGuiKey_Enter:
+    return KI_RETURN;
+  default:
+    return KI_UNKNOWN;
+  }
+}
+
+// Deliver text before any later blur or Apply in the same frame.
 void feed(
   Rml::Context& context,
-  const editor_input::PointerEvents& events,
+  const editor_input::InputEvents& events,
+  int& mods,
   const EditorAction& action
 ) {
   const auto& io = ImGui::GetIO();
   using namespace Rml::Input;
-  int mods = (io.KeyCtrl ? KM_CTRL : 0) | (io.KeyShift ? KM_SHIFT : 0);
   for (const auto& event : events) {
-    using Edge = editor_input::PointerEvent::Kind;
+    using Edge = editor_input::InputEvent::Kind;
+    mods = (event.ctrl ? KM_CTRL : 0) | (event.shift ? KM_SHIFT : 0);
+    if (event.kind == Edge::character) {
+      const auto ch = event.value == ',' ? '.' : event.value;
+      context.ProcessTextInput(static_cast<Rml::Character>(ch));
+      continue;
+    }
+    if (event.kind == Edge::key_down || event.kind == Edge::key_up) {
+      const auto code = key_for(event.value);
+      if (code != KI_UNKNOWN) {
+        if (event.kind == Edge::key_down) {
+          context.ProcessKeyDown(code, mods);
+        } else {
+          context.ProcessKeyUp(code, mods);
+        }
+      }
+      continue;
+    }
     context.ProcessMouseMove(int(event.x), int(event.y), mods);
     if (event.kind == Edge::wheel) {
       context.ProcessMouseWheel(-event.wheel, mods);
@@ -68,36 +111,14 @@ void feed(
   if (ImGui::IsMousePosValid()) {
     context.ProcessMouseMove(int(io.MousePos.x), int(io.MousePos.y), mods);
   }
-  for (const auto& [key, code] : {
-         std::pair{ImGuiKey_Backspace, KI_BACK},
-         std::pair{ImGuiKey_Delete, KI_DELETE},
-         std::pair{ImGuiKey_LeftArrow, KI_LEFT},
-         std::pair{ImGuiKey_RightArrow, KI_RIGHT},
-         std::pair{ImGuiKey_Home, KI_HOME},
-         std::pair{ImGuiKey_End, KI_END},
-         std::pair{ImGuiKey_Tab, KI_TAB},
-         std::pair{ImGuiKey_A, KI_A},
-         std::pair{ImGuiKey_Enter, KI_RETURN},
-       }) {
-    if (ImGui::IsKeyPressed(key)) {
-      context.ProcessKeyDown(code, mods);
-    }
-    if (ImGui::IsKeyReleased(key)) {
-      context.ProcessKeyUp(code, mods);
-    }
-  }
-  for (auto ch : io.InputQueueCharacters) {
-    if ((ch >= '0' && ch <= '9') || ch == '-' || ch == '.' || ch == ',') {
-      context.ProcessTextInput(static_cast<Rml::Character>(ch == ',' ? '.' : ch));
-    }
-  }
 }
 } // namespace
 
 struct RmlEditor::Impl final : Rml::SystemInterface, Rml::EventListener {
   RmlBackend backend;
   VisibilityFade fade{0.15f, 0.10f};
-  editor_input::PointerEvents pointer;
+  editor_input::InputEvents events;
+  int modifiers = 0;
   LogCallback logger{};
   Rml::Context* context{};
   Rml::ElementDocument* document{};
@@ -143,7 +164,7 @@ struct RmlEditor::Impl final : Rml::SystemInterface, Rml::EventListener {
   }
 
   bool prepare() {
-    pointer.reserve(256);
+    events.reserve(256);
     if (!backend.prepare(logger)) {
       return false;
     }
@@ -447,12 +468,13 @@ struct RmlEditor::Impl final : Rml::SystemInterface, Rml::EventListener {
         return false;
       }
       reported = false;
+      modifiers = 0;
       generation = epoch;
       configure();
       context->Update();
     }
     action = EditorAction::none;
-    feed(*context, pointer, action);
+    feed(*context, events, modifiers, action);
     if (action == EditorAction::apply || action == EditorAction::cancel) {
       return true;
     }
@@ -484,7 +506,7 @@ struct RmlEditor::Impl final : Rml::SystemInterface, Rml::EventListener {
     current.preview_at(
       {float(box.left), float(box.top)},
       {float(box.right - box.left), float(box.bottom - box.top)},
-      pointer
+      events
     );
     if (previous.x != hud.x || previous.y != hud.y) {
       fill(0, std::to_string(hud.x));
@@ -520,8 +542,8 @@ void RmlEditor::prepare(LogCallback logger) noexcept {
   }
 }
 
-editor_input::PointerEvents* RmlEditor::pointer_events() noexcept {
-  return impl_ && !impl_->failed ? &impl_->pointer : nullptr;
+editor_input::InputEvents* RmlEditor::input_events() noexcept {
+  return impl_ && !impl_->failed ? &impl_->events : nullptr;
 }
 
 bool RmlEditor::draw(

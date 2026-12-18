@@ -193,6 +193,35 @@ std::optional<HotkeyBinding> parse_hotkey(std::wstring_view text) {
   return HotkeyBinding{*key, modifiers};
 }
 
+bool detail::editor_uses_binding(HotkeyBinding binding) noexcept {
+  const int key = binding.key;
+  if (key == VK_LBUTTON) {
+    return true;
+  }
+  if (binding.modifiers & (kHotkeyAlt | kHotkeyWin)) {
+    return false;
+  }
+  if (key == 'A') {
+    return (binding.modifiers & kHotkeyCtrl) != 0;
+  }
+  return (key >= '0' && key <= '9') ||
+    (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) ||
+    key == VK_SUBTRACT ||
+    key == VK_DECIMAL ||
+    key == VK_OEM_MINUS ||
+    key == VK_OEM_PERIOD ||
+    key == VK_OEM_COMMA ||
+    key == VK_BACK ||
+    key == VK_DELETE ||
+    key == VK_LEFT ||
+    key == VK_RIGHT ||
+    key == VK_HOME ||
+    key == VK_END ||
+    key == VK_TAB ||
+    key == VK_RETURN ||
+    (hotkey_key_modifier(key) & (kHotkeyCtrl | kHotkeyShift)) != 0;
+}
+
 HotkeyActions detail::ToggleGesture::focus_lost(bool editor_open) noexcept {
   started_.reset();
   // Ignore buttons already held when focus returns, including Escape.
@@ -208,8 +237,8 @@ detail::ToggleGesture::sample(HotkeyActions presses, ToggleInput input, Clock::t
   const bool escape = input.editor_open && input.escape_down && !escape_down_;
   escape_down_ = input.escape_down;
 
-  // Keep sampling button edges while the editor owns clicks and drags.
-  if (input.editor_open && input.unload.key == VK_LBUTTON) {
+  // Keep tracking edges while the editor owns clicks and numeric input.
+  if (input.editor_open && editor_uses_binding(input.unload)) {
     presses.unload = false;
   }
   if (presses.unload || escape) {
@@ -217,7 +246,7 @@ detail::ToggleGesture::sample(HotkeyActions presses, ToggleInput input, Clock::t
     consumed_ = key_.held();
     return {.unload = presses.unload, .cancel = escape};
   }
-  if (!input.binding.key || (input.editor_open && input.binding.key == VK_LBUTTON)) {
+  if (!input.binding.key || (input.editor_open && editor_uses_binding(input.binding))) {
     started_.reset();
     consumed_ = key_.held();
     return {};
@@ -240,14 +269,15 @@ detail::ToggleGesture::sample(HotkeyActions presses, ToggleInput input, Clock::t
   if (!started_) {
     return {};
   }
-  if (now - *started_ >= std::chrono::milliseconds(500)) {
-    started_.reset();
-    consumed_ = key_.held();
-    return {.editor = true};
-  }
+  // A delayed poll cannot establish a hold after the key was released.
   if (!key_.held()) {
     started_.reset();
     return {.toggle = true};
+  }
+  if (now - *started_ >= std::chrono::milliseconds(500)) {
+    started_.reset();
+    consumed_ = true;
+    return {.editor = true};
   }
   return {};
 }

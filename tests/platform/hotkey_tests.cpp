@@ -106,6 +106,13 @@ int main() {
     input.key_state = 0;
     CHECK(quiet(gesture.sample({}, input, t + 17s)));
 
+    // A long gap between polls is not evidence that the key was held.
+    input.key_state = held;
+    CHECK(quiet(gesture.sample(press, input, t + 17200ms)));
+    input.key_state = 0;
+    const auto delayed = gesture.sample({}, input, t + 17800ms);
+    CHECK(delayed.toggle && !delayed.editor);
+
     // Sound-only sessions keep the original immediate press behavior.
     input.editor_available = false;
     input.key_state = held;
@@ -114,6 +121,39 @@ int main() {
     input.key_state = 0;
     CHECK(quiet(gesture.sample({}, input, t + 20s)));
   }
+
+  for (const auto binding : {
+         phi::HotkeyBinding{'1'},
+         phi::HotkeyBinding{0x61},
+         phi::HotkeyBinding{0xBD},
+         phi::HotkeyBinding{0x0D},
+         phi::HotkeyBinding{'A', phi::kHotkeyCtrl},
+       }) {
+    CHECK(phi::detail::editor_uses_binding(binding));
+    for (const bool registered : {false, true}) {
+      ToggleGesture typing;
+      ToggleInput field{
+        .binding = binding,
+        .unload = binding,
+        .key_state = held,
+        .modifiers = binding.modifiers,
+        .registered = registered,
+        .editor_available = true,
+        .editor_open = true
+      };
+      CHECK(quiet(typing.sample({.toggle = registered, .unload = true}, field, t)));
+      CHECK(quiet(typing.sample({}, field, t + 600ms)));
+      field.key_state = 0;
+      CHECK(quiet(typing.sample({}, field, t + 700ms)));
+      field.editor_open = false;
+      field.key_state = held;
+      CHECK(quiet(typing.sample({.toggle = registered}, field, t + 1s)));
+      CHECK(typing.sample({}, field, t + 1500ms).editor);
+    }
+  }
+  CHECK(!phi::detail::editor_uses_binding(ctrl_k));
+  CHECK(!phi::detail::editor_uses_binding({'A'}));
+  CHECK(!phi::detail::editor_uses_binding({'1', phi::kHotkeyAlt}));
 
   ToggleGesture quick;
   ToggleInput registered{.binding = ctrl_k, .registered = true, .editor_available = true};

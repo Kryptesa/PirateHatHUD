@@ -79,6 +79,8 @@ private:
 };
 
 namespace detail {
+bool editor_uses_binding(HotkeyBinding binding) noexcept;
+
 struct ToggleInput {
   HotkeyBinding binding;
   HotkeyBinding unload;

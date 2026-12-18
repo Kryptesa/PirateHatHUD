@@ -8,15 +8,22 @@
 #include <memory>
 
 namespace phi::render::editor_input {
-namespace {
-enum class Kind { button, wheel, key, character };
 
-struct Event {
-  Kind kind;
-  int value;
-  bool down;
-  POINT position;
-};
+detail::RawKeyRoute detail::route_raw_key(RawKeyOwner& owner, bool down) {
+  if (down) {
+    if (owner == RawKeyOwner::game) {
+      return RawKeyRoute::suppress_repeat;
+    }
+    owner = RawKeyOwner::editor;
+    return RawKeyRoute::capture;
+  }
+  const bool captured = owner == RawKeyOwner::editor;
+  owner = RawKeyOwner::none;
+  return captured ? RawKeyRoute::capture : RawKeyRoute::forward;
+}
+
+namespace {
+using Kind = InputEvent::Kind;
 
 struct Session {
   HWND window = nullptr;
@@ -30,19 +37,19 @@ struct Session {
 
   // The window thread produces edges. Motion alone never fills the queue.
   std::atomic<POINT> cursor{};
-  std::array<Event, 256> events{};
+  std::array<InputEvent, 256> events{};
   std::atomic<unsigned> head = 0;
   std::atomic<unsigned> tail = 0;
   bool relative = false;
   bool raw_buttons = false;
   bool raw_keys = false;
   std::array<bool, 256> captured_keys{};
-  std::array<bool, 256> captured_raw_keys{};
+  std::array<detail::RawKeyOwner, 256> raw_key_owners{};
   unsigned captured_buttons = 0;
   unsigned captured_raw_buttons = 0;
   bool left_down = false;
 
-  void push(Kind kind, int value, bool down = false) {
+  void push(Kind kind, int value = 0) {
     const unsigned index = head.load(std::memory_order_relaxed);
     if (index - tail.load(std::memory_order_acquire) == events.size()) {
       // Cancel rather than lose a release and leave a control held.
@@ -50,7 +57,16 @@ struct Session {
       return;
     }
 
-    events[index % events.size()] = {kind, value, down, cursor.load()};
+    const auto point = cursor.load();
+    events[index % events.size()] = {
+      kind,
+      static_cast<float>(point.x),
+      static_cast<float>(point.y),
+      kind == Kind::wheel ? static_cast<float>(value) / WHEEL_DELTA : 0.f,
+      value,
+      captured_keys[VK_CONTROL],
+      captured_keys[VK_SHIFT]
+    };
     head.store(index + 1, std::memory_order_release);
   }
 
@@ -58,7 +74,7 @@ struct Session {
     // Opening via a held Mouse1 must not click the control under the cursor.
     if (down != left_down) {
       left_down = down;
-      push(Kind::button, 0, down);
+      push(down ? Kind::press : Kind::release);
     }
   }
 
@@ -174,7 +190,7 @@ bool keyboard(Session& session, WPARAM key, bool down, bool repeat) {
   }
   captured = down;
   if (const auto mapped = key_for(key); mapped != ImGuiKey_None) {
-    session.push(Kind::key, mapped, down);
+    session.push(down ? Kind::key_down : Kind::key_up, mapped);
   }
   if (session.raw_keys && down) {
     if (key >= '0' && key <= '9') {
@@ -261,15 +277,18 @@ LRESULT CALLBACK subclass(
         break;
       }
       const bool down = !(key.Flags & RI_KEY_BREAK);
-      if (key.VKey >= session->captured_raw_keys.size()) {
+      if (key.VKey >= session->raw_key_owners.size()) {
         break;
       }
-      auto& captured = session->captured_raw_keys[key.VKey];
-      if (!down && !captured) {
+      const auto route = detail::route_raw_key(session->raw_key_owners[key.VKey], down);
+      if (route == detail::RawKeyRoute::forward) {
         break;
       }
-      captured = down;
-      if (session->raw_keys && !keyboard(*session, key.VKey, down, false)) {
+      if (
+        route == detail::RawKeyRoute::capture &&
+        session->raw_keys &&
+        !keyboard(*session, key.VKey, down, false)
+      ) {
         break;
       }
     } else {
@@ -361,6 +380,13 @@ LRESULT CALLBACK install(int code, WPARAM wparam, LPARAM lparam) {
       ) {
         const auto cursor = reinterpret_cast<DWORD_PTR>(GetCursor());
         if (SetWindowSubclass(request.hwnd, subclass, session->id, cursor)) {
+          // RAWKEYBOARD has no repeat bit. Snapshot held keys once at the
+          // capture boundary so their repeats cannot claim the game's release.
+          for (int key = VK_BACK; key < 256; ++key) {
+            if (GetAsyncKeyState(key) & 0x8000) {
+              session->raw_key_owners[key] = detail::RawKeyOwner::game;
+            }
+          }
           session->attached = true;
           if (session->active && GetForegroundWindow() == request.hwnd) {
             SetCursor(nullptr);
@@ -469,9 +495,9 @@ bool focused() noexcept {
     GetForegroundWindow() == session->window;
 }
 
-void feed(HWND window, PointerEvents* pointer) {
-  if (pointer) {
-    pointer->clear();
+void feed(HWND window, InputEvents* events) {
+  if (events) {
+    events->clear();
   }
   static UINT_PTR previous = 0;
   const auto session = current().load();
@@ -489,43 +515,34 @@ void feed(HWND window, PointerEvents* pointer) {
     return;
   }
 
-  const auto position = [&](POINT point) {
-    return ImVec2{
-      point.x * io.DisplaySize.x / session->client.right,
-      point.y * io.DisplaySize.y / session->client.bottom
-    };
-  };
+  const auto scale_x = io.DisplaySize.x / session->client.right;
+  const auto scale_y = io.DisplaySize.y / session->client.bottom;
   auto index = session->tail.load(std::memory_order_relaxed);
   const auto end = session->head.load(std::memory_order_acquire);
-  const auto latest = position(session->cursor.load());
-  if (pointer) {
-    // Queue the visible cursor before any keys that ImGui may defer.
-    io.AddMousePosEvent(latest.x, latest.y);
-  }
+  const auto latest = session->cursor.load();
   while (index != end) {
-    const auto& event = session->events[index++ % session->events.size()];
+    auto event = session->events[index++ % session->events.size()];
+    event.x *= scale_x;
+    event.y *= scale_y;
+    if (events) {
+      events->push_back(event);
+      continue;
+    }
+
     switch (event.kind) {
-    case Kind::button:
-    case Kind::wheel: {
-      const auto pos = position(event.position);
-      const bool wheel = event.kind == Kind::wheel;
-      const float delta = wheel ? static_cast<float>(event.value) / WHEEL_DELTA : 0.f;
-      if (pointer) {
-        using Edge = PointerEvent::Kind;
-        const auto button = event.down ? Edge::press : Edge::release;
-        pointer->push_back({wheel ? Edge::wheel : button, pos.x, pos.y, delta});
+    case Kind::press:
+    case Kind::release:
+    case Kind::wheel:
+      io.AddMousePosEvent(event.x, event.y);
+      if (event.kind == Kind::wheel) {
+        io.AddMouseWheelEvent(0, event.wheel);
       } else {
-        io.AddMousePosEvent(pos.x, pos.y);
-        if (wheel) {
-          io.AddMouseWheelEvent(0, delta);
-        } else {
-          io.AddMouseButtonEvent(0, event.down);
-        }
+        io.AddMouseButtonEvent(0, event.kind == Kind::press);
       }
       break;
-    }
-    case Kind::key:
-      io.AddKeyEvent(static_cast<ImGuiKey>(event.value), event.down);
+    case Kind::key_down:
+    case Kind::key_up:
+      io.AddKeyEvent(static_cast<ImGuiKey>(event.value), event.kind == Kind::key_down);
       break;
     case Kind::character:
       io.AddInputCharacter(event.value);
@@ -533,8 +550,6 @@ void feed(HWND window, PointerEvents* pointer) {
     }
   }
   session->tail.store(index, std::memory_order_release);
-  if (!pointer) {
-    io.AddMousePosEvent(latest.x, latest.y);
-  }
+  io.AddMousePosEvent(latest.x * scale_x, latest.y * scale_y);
 }
 } // namespace phi::render::editor_input

@@ -634,16 +634,12 @@ EditorAction EditorPanel::draw() {
   return action;
 }
 
-void EditorPanel::preview_at(
-  ImVec2 origin,
-  ImVec2 size,
-  const editor_input::PointerEvents& events
-) {
+void EditorPanel::preview_at(ImVec2 origin, ImVec2 size, const editor_input::InputEvents& events) {
   display_ = ImGui::GetIO().DisplaySize;
   position_ = origin;
   for (const auto& event : events) {
-    using Edge = editor_input::PointerEvent::Kind;
-    if (event.kind != Edge::wheel) {
+    using Edge = editor_input::InputEvent::Kind;
+    if (event.kind == Edge::press || event.kind == Edge::release) {
       const bool pressed = event.kind == Edge::press;
       drag_icon(size, {event.x, event.y}, pressed, pressed);
     }

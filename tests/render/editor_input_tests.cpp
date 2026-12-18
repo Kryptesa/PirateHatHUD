@@ -88,6 +88,21 @@ void frame() {
 } // namespace
 
 int main() {
+  // A repeated raw MAKE has no KF_REPEAT bit. A key held before the
+  // editor opened must keep its original owner through the first BREAK.
+  using input::detail::RawKeyOwner;
+  using input::detail::RawKeyRoute;
+  using input::detail::route_raw_key;
+  auto movement = RawKeyOwner::game;
+  CHECK(route_raw_key(movement, true) == RawKeyRoute::suppress_repeat);
+  CHECK(route_raw_key(movement, true) == RawKeyRoute::suppress_repeat);
+  CHECK(route_raw_key(movement, false) == RawKeyRoute::forward);
+  CHECK(movement == RawKeyOwner::none);
+  CHECK(route_raw_key(movement, true) == RawKeyRoute::capture);
+  CHECK(route_raw_key(movement, true) == RawKeyRoute::capture);
+  CHECK(route_raw_key(movement, false) == RawKeyRoute::capture);
+  CHECK(route_raw_key(movement, false) == RawKeyRoute::forward);
+
   std::jthread host(host_thread);
   for (int i = 0; i < 2000 && !g_host; ++i) {
     Sleep(1);
@@ -130,7 +145,7 @@ int main() {
 
   // The RmlUi path must retain both click coordinates and the newer motion
   // without waiting for ImGui to consume down/up on subsequent frames.
-  input::PointerEvents events;
+  input::InputEvents events;
   CHECK(send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(120, 80)) == 0);
   CHECK(send(WM_LBUTTONUP, 0, MAKELPARAM(122, 81)) == 0);
   CHECK(send(WM_MOUSEMOVE, 0, MAKELPARAM(170, 98)) == 0);
@@ -138,7 +153,7 @@ int main() {
   CHECK(send(WM_MOUSEMOVE, 0, MAKELPARAM(200, 100)) == 0);
   input::feed(g_host, &events);
   ImGui::NewFrame();
-  using Edge = input::PointerEvent::Kind;
+  using Edge = input::InputEvent::Kind;
   CHECK(events.size() == 3);
   CHECK(events[0].kind == Edge::press && events[0].x == 240 && events[0].y == 160);
   CHECK(events[1].kind == Edge::release && events[1].x == 244 && events[1].y == 162);
@@ -148,6 +163,33 @@ int main() {
   input::feed(g_host, &events);
   ImGui::NewFrame();
   CHECK(events.empty() && !ImGui::IsMouseReleased(0));
+  ImGui::EndFrame();
+
+  // Modifier snapshots, text and clicks must keep their original order.
+  // ImGui owns only the cursor while the RmlUi event stream is active.
+  CHECK(send(WM_KEYDOWN, VK_CONTROL) == 0);
+  CHECK(send(WM_KEYDOWN, 'A') == 0);
+  CHECK(send(WM_KEYUP, 'A') == 0);
+  CHECK(send(WM_KEYUP, VK_CONTROL) == 0);
+  CHECK(send(WM_CHAR, '1') == 0);
+  CHECK(send(WM_CHAR, '7') == 0);
+  CHECK(send(WM_CHAR, '5') == 0);
+  CHECK(send(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(100, 50)) == 0);
+  CHECK(send(WM_LBUTTONUP, 0, MAKELPARAM(105, 50)) == 0);
+  input::feed(g_host, &events);
+  ImGui::NewFrame();
+  CHECK(events.size() == 9);
+  CHECK(events[0].kind == Edge::key_down && events[0].value == ImGuiMod_Ctrl);
+  CHECK(events[1].kind == Edge::key_down && events[1].value == ImGuiKey_A && events[1].ctrl);
+  CHECK(events[2].kind == Edge::key_up && events[2].value == ImGuiKey_A && events[2].ctrl);
+  CHECK(events[3].kind == Edge::key_up && !events[3].ctrl);
+  CHECK(events[4].kind == Edge::character && events[4].value == '1');
+  CHECK(events[5].kind == Edge::character && events[5].value == '7');
+  CHECK(events[6].kind == Edge::character && events[6].value == '5');
+  CHECK(events[7].kind == Edge::press && events[7].x == 200);
+  CHECK(events[8].kind == Edge::release && events[8].x == 210);
+  CHECK(io.InputQueueCharacters.empty() && !io.KeyCtrl && !ImGui::IsKeyDown(ImGuiKey_A));
+  CHECK(io.MousePos.x == 210 && io.MousePos.y == 100);
   ImGui::EndFrame();
 
   CHECK(send(WM_LBUTTONDOWN) == 0);

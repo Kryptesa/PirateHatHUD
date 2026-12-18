@@ -23,7 +23,7 @@ public:
   RmlEditor();
   ~RmlEditor();
   void prepare(LogCallback logger) noexcept;
-  editor_input::PointerEvents* pointer_events() noexcept;
+  editor_input::InputEvents* input_events() noexcept;
   bool
   draw(EditorPanel& panel, unsigned generation, const EditorTarget& target, EditorAction& action);
   bool draw_apply(const EditorTarget& target, bool confirmed) noexcept;

@@ -27,12 +27,12 @@ void stop() noexcept {
 bool focused() noexcept {
   return captured != nullptr;
 }
-static PointerEvents pending;
+static InputEvents pending;
 static float frame_seconds = 1.f / 60.f;
 void button(float x, float y, bool down) {
-  pending.push_back({down ? PointerEvent::Kind::press : PointerEvent::Kind::release, x, y});
+  pending.push_back({down ? InputEvent::Kind::press : InputEvent::Kind::release, x, y});
 }
-void feed(HWND window, PointerEvents* pointer) {
+void feed(HWND window, InputEvents* pointer) {
   ImGui::GetIO().DeltaTime = frame_seconds;
   ImGui::GetIO().MouseDrawCursor = captured == window;
   if (pointer) {
@@ -475,15 +475,20 @@ int main() {
   const auto draw = [&] {
     return renderer.render(swap.Get(), {}, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
   };
-  io.AddKeyEvent(ImGuiMod_Ctrl, true);
-  io.AddKeyEvent(ImGuiKey_A, true);
+  using Edge = editor_input::InputEvent::Kind;
+  auto& pending = editor_input::pending;
+  pending.push_back({.kind = Edge::key_down, .value = ImGuiKey_A, .ctrl = true});
+  pending.push_back({.kind = Edge::key_up, .value = ImGuiKey_A, .ctrl = true});
   CHECK(draw());
-  io.AddKeyEvent(ImGuiKey_A, false);
-  io.AddKeyEvent(ImGuiMod_Ctrl, false);
+  // Text and the entire click can arrive before a single Present. Apply must
+  // commit the text in the field that was focused when the digits arrived.
+  for (const char digit : {'1', '7', '5'}) {
+    pending.push_back({.kind = Edge::character, .value = digit});
+  }
+  io.AddMousePosEvent(1173, 607);
+  editor_input::button(1173, 607, true);
+  editor_input::button(1173, 607, false);
   CHECK(draw());
-  io.AddInputCharactersUTF8("175");
-  CHECK(draw());
-  CHECK(click(1173, 607));
   CHECK(editor.poll() == EditorAction::apply && editor.values().preview.scale == 1.75f);
   CHECK(!logged("using ImGui editor"));
   editor.close(EditorResult::applied);

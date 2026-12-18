@@ -154,8 +154,11 @@ in the same task, including any constraints passed to delegated agents.
   cleanup on that same thread, including exceptional exits.
   With the editor available, registered or polled presses arm the same timed
   gesture. A short release toggles presentation. A 500 ms hold opens or
-  closes the editor and consumes the release. Mouse1 belongs to the editor
-  while its window is active. Without graphics, switching stays immediate.
+  closes the editor and consumes the release. A hold requires a sample with
+  the key still down at or beyond the threshold. While editing, Mouse1 and
+  numeric editing bindings belong to the editor. The owner thread releases
+  conflicting registrations and resumes them after the editor closes and
+  the key is up. Without graphics, switching stays immediate.
 - `platform/editor_config` compares changed draft fields against the open-time
   baseline and latest INI, then stages a replacement in the same directory.
   Unrelated bytes survive. Ambiguous keys and conflicting edits fail the save.
@@ -263,9 +266,11 @@ library API:
 - `editor_input` attaches a temporary subclass to the existing game window.
   A thread-local window hook installs it on the owning UI thread through a
   bounded message exchange. The subclass queues input edges and tracks cursor
-  motion for the renderer. RmlUi receives all pointer edges at their original
-  coordinates in the same frame. ImGui draws the latest cursor position and
-  only queues mouse clicks for its fallback panel. Focus loss, resize and
+  motion for the renderer. RmlUi receives key, character and pointer events
+  in arrival order with their original coordinates and modifiers. Raw key
+  presses held before capture retain game ownership until release. ImGui draws
+  the latest cursor position and receives key and click events only for its
+  fallback panel. Focus loss, resize and
   queue overflow cancel capture.
   A delayed subclass becomes inert on stop and removes itself on the next
   message. The application closes the editor before shutting down the hooks.

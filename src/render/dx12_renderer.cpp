@@ -374,7 +374,7 @@ bool Dx12Renderer::render(
       static_cast<float>(buffer_desc.Height)
     };
   }
-  editor_input::feed(window, rml_editor_.pointer_events());
+  editor_input::feed(window, rml_editor_.input_events());
   ImGui::NewFrame();
   const auto* original_atlas = io.Fonts->TexData;
 
