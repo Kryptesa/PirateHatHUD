@@ -106,7 +106,11 @@ button:hover, button:focus-visible { background-color: var(--hover); border-colo
 button:active { background-color: #564632; }
 button.selected, #apply { color: var(--field); background-color: var(--gold); border-color: var(--gold); }
 button.selected:hover, #apply:hover { background-color: var(--bright); }
-#close { border: 0px; background-color: transparent; width: 25dp; font-size: 24dp; color: var(--paper); }
+#close {
+  border: 0; background-color: transparent; font-size: 24dp; color: var(--paper);
+  width: 25dp; drag: block; flex-shrink: 0;
+}
+.classic #close { width: 32dp; height: 32dp; line-height: 32dp; }
 #close:hover { color: var(--gold); }
 .step button { width: 30dp; height: 100%; line-height: 30dp; border-width: 0; font-size: 18dp; }
 #x-minus, #y-minus { border-right: 1px var(--line); }

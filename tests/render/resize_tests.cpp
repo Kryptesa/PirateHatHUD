@@ -562,6 +562,18 @@ int main() {
   CHECK(editor.poll() == EditorAction::none && editor.values().preview.x == 351);
   CHECK(click(2275, 880));
   CHECK(editor.poll() == EditorAction::test_sound);
+  // At 125% density the close button occupies a 40px square. The title
+  // remains draggable above it, but a press on the button must not start a drag.
+  io.AddMousePosEvent(2480, 185);
+  CHECK(draw() && ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeAll);
+  io.AddMousePosEvent(2460, 209);
+  CHECK(draw() && ImGui::GetMouseCursor() == ImGuiMouseCursor_Hand);
+  editor_input::button(2460, 209, true);
+  io.AddMousePosEvent(2464, 209);
+  CHECK(draw() && ImGui::GetMouseCursor() == ImGuiMouseCursor_Hand);
+  editor_input::button(2400, 209, false);
+  io.AddMousePosEvent(2400, 209);
+  CHECK(draw() && editor.poll() == EditorAction::none);
   // Fast click followed by motion, all between two frames.
   editor_input::button(2480, 209, true);
   editor_input::button(2480, 209, false);
