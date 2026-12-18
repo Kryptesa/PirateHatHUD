@@ -1,6 +1,7 @@
 #include "game/menu/memory.hpp"
 #include "game/menu_observer.hpp"
 #include "game/menu/capture.hpp"
+#include "game/menu/publication.hpp"
 #include "pattern_scan.hpp"
 #include <Windows.h>
 #include <array>
@@ -365,6 +366,25 @@ int main() {
   after = capture.take();
   CHECK(!capture.pending_since(after));
   CHECK(!detail::menu_poll_state(MenuState::closed, before, after));
+
+  // Both polling paths pass the optional sample to this publication step.
+  // A deferred first poll must not replay the startup state to a subscriber.
+  detail::MenuPublication publication;
+  publication.current = MenuState::open;
+  std::vector<MenuStateChanged> events;
+  auto listener =
+    publication.changes.subscribe([&](const auto& event) { events.push_back(event); });
+  publication.publish(detail::menu_poll_state(MenuState::closed, before, after), nullptr);
+  CHECK(events.empty() && publication.current == MenuState::open);
+  publication.publish(detail::menu_poll_state(MenuState::closed, after, after), nullptr);
+  CHECK(events.size() == 1 && events[0].previous == MenuState::unknown);
+  CHECK(events[0].current == MenuState::closed && publication.current == MenuState::closed);
+  publication.publish(std::nullopt, nullptr);
+  publication.publish(MenuState::closed, nullptr);
+  CHECK(events.size() == 1);
+  publication.publish(MenuState::unknown, nullptr);
+  CHECK(events.size() == 2 && events[1].previous == MenuState::closed);
+  CHECK(events[1].current == MenuState::unknown);
 
   // A late callback remains available to the next poll.
   capture.record(true);

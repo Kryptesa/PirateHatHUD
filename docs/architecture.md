@@ -295,6 +295,8 @@ Stop results distinguish disabling hooks, draining callback bodies, and releasin
 resources from permission to unload the DLL. Once hook activation has been attempted,
 generated hook code is retained until process exit, and this module instance cannot restart.
 The facade retains the renderer allocation if callbacks or GPU work cannot safely release it.
+Only explicit stop can destroy the renderer. If the process exits without stopping, the
+trivially destructible owner leaves cleanup to the OS to avoid teardown under loader lock.
 These process-lifetime allocations must not acquire automatic destructors that free them
 during DLL detach.
 
@@ -467,6 +469,8 @@ slot decoding is shared by UI-root and audio scanning, with each scanner retaini
 its own image bounds and alignment validation.
 Menu transitions use one atomic generation/opening latch; the poll decision is tested
 separately for transitions before, during and after sampling and unknown samples.
+Standalone and paired polls defer publication during an unsettled transition,
+including when startup already seeded the first menu state.
 
 The policy keeps independent treasure, minimap and menu states. Hidden/unknown minimap
 or open/unknown menu immediately cancels return eligibility. When minimap is visible

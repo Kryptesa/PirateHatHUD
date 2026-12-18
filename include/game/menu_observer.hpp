@@ -6,6 +6,7 @@
 #include "game/ui_root.hpp"
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace phi {
 class MenuObserver {
@@ -29,8 +30,8 @@ public:
 private:
   friend UiPollResult poll_ui(MinimapObserver&, MenuObserver&);
   detail::UiBinding binding();
-  MenuPoll sample(uintptr_t root);
-  void publish(bool layout_changed);
+  std::optional<MenuState> sample(uintptr_t root, MenuPoll& poll);
+  void publish(std::optional<MenuState> value, bool layout_changed);
 
   struct Impl;
   std::unique_ptr<Impl> impl_;

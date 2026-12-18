@@ -1,14 +1,14 @@
 #include "overlay.hpp"
 #include "render/dxgi_hooks.hpp"
 #include "render/image.hpp"
-#include <memory>
+#include "render/renderer_owner.hpp"
 #include <mutex>
 #include <utility>
 
 namespace phi {
 
 namespace {
-std::unique_ptr<render::Dx12Renderer> g_renderer;
+render::RendererOwner g_renderer;
 std::mutex g_hud_mutex;
 HudState g_hud;
 LogCallback g_logger{};
@@ -28,14 +28,15 @@ bool start_overlay() {
     return true;
   }
 
-  if (g_stop_result.module_must_remain_loaded || !g_renderer) {
+  auto* renderer = g_renderer.get();
+  if (g_stop_result.module_must_remain_loaded || !renderer) {
     return false;
   }
 
   if (g_logger) {
     g_logger(LogLevel::debug, "Startup: HDR shader preparation begin");
   }
-  if (!g_renderer->prepare_shaders()) {
+  if (!renderer->prepare_shaders()) {
     return false;
   }
   if (g_logger) {
@@ -43,13 +44,15 @@ bool start_overlay() {
   }
 
   g_start_attempted = true;
-  g_started = render::start_hooks(*g_renderer, snapshot, g_logger);
+  g_started = render::start_hooks(*renderer, snapshot, g_logger);
 
   return g_started;
 }
 
 OverlayStopResult stop_overlay() noexcept {
   if (!g_start_attempted) {
+    // Image or shader preparation may have stopped before hooks saw the renderer.
+    g_renderer.stop({true, true, true, false});
     return g_stop_result;
   }
 
@@ -61,14 +64,8 @@ OverlayStopResult stop_overlay() noexcept {
     result.module_must_remain_loaded
   };
 
-  if (!result.hooks_disabled || !result.callbacks_drained || !result.gpu_resources_released) {
-    // Outstanding callbacks/GPU work may still reference this renderer. Its allocation
-    // deliberately survives the application and static destruction until process exit.
-    (void)g_renderer.release();
+  if (!g_renderer.stop(result)) {
     g_stop_result.module_must_remain_loaded = true;
-  } else {
-    // Shut down RmlUi on the owner thread before DLL static destruction.
-    g_renderer.reset();
   }
 
   g_started = false;
@@ -80,8 +77,8 @@ OverlayStopResult stop_overlay() noexcept {
 void set_overlay_log(LogCallback logger) {
   g_logger = logger;
 
-  if (g_renderer) {
-    g_renderer->set_logger(logger);
+  if (auto* renderer = g_renderer.get()) {
+    renderer->set_logger(logger);
   }
 }
 
@@ -95,14 +92,12 @@ bool prepare_overlay_icon(const wchar_t* path) {
     return false;
   }
 
-  if (!g_renderer) {
-    g_renderer = std::make_unique<render::Dx12Renderer>();
-    g_renderer->set_logger(g_logger);
-  }
+  auto& renderer = g_renderer.prepare();
+  renderer.set_logger(g_logger);
 
   render::Image image;
   const bool decoded = render::decode_image(path, image);
-  g_renderer->set_image(std::move(image));
+  renderer.set_image(std::move(image));
 
   return decoded;
 }

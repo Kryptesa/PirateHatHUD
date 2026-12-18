@@ -1,9 +1,11 @@
 #include "render/dxgi_hooks.hpp"
 #include "render/dxgi_diagnostics.hpp"
+#include "render/renderer_owner.hpp"
 #include <atomic>
 #include <cstring>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #define CHECK(c)                                                                                   \
@@ -39,6 +41,16 @@ phi::HudState snapshot() {
 
 int main() {
   using namespace phi::render;
+  static_assert(std::is_trivially_destructible_v<RendererOwner>);
+  static RendererOwner owner;
+  CHECK(!owner.get());
+  // Preparation can fail or be cancelled before hook activation. A clean stop
+  // must allow retry, even after the RmlUi context has been initialized.
+  CHECK(owner.prepare().prepare_shaders());
+  CHECK(owner.get() == &owner.prepare());
+  CHECK(owner.stop({true, true, true, false}));
+  CHECK(!owner.get());
+
   DxgiDiagnostics diagnostics;
   CHECK(!diagnostics.sample(0, false));
   std::atomic<unsigned> sampled{};
@@ -63,7 +75,7 @@ int main() {
   // Exercise actual probe creation, hook activation and scoped probe cleanup.
   // No game Present follows: stop must keep the device alive, rather than trigger
   // premature ReShade add-on unloading. This process exits with retained hooks.
-  Dx12Renderer renderer;
+  auto& renderer = owner.prepare();
   CHECK(start_hooks(renderer, snapshot, capture_log));
   CHECK(probe_retained);
   CHECK(!probe_released);
@@ -75,8 +87,15 @@ int main() {
   CHECK(probe_retained_at_stop);
   CHECK(!probe_released);
   CHECK(!start_hooks(renderer, snapshot, capture_log));
+  CHECK(!owner.stop(result));
+  CHECK(!owner.get());
   const auto repeated = stop_hooks();
   CHECK(repeated.module_must_remain_loaded);
   CHECK(!repeated.gpu_resources_released);
+
+  // This test process exits normally without an explicit stop on this owner.
+  // Its initialized editor must survive static destruction.
+  static RendererOwner on_exit;
+  CHECK(on_exit.prepare().prepare_shaders());
   return 0;
 }

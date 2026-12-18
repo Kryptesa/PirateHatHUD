@@ -118,12 +118,12 @@ UiPollResult poll_ui(MinimapObserver& minimap, MenuObserver& menu) {
     std::ref(reader),
     result.stats
   );
-  result.menu = menu.sample(sample.menu_root);
+  const auto value = menu.sample(sample.menu_root, result.menu);
   result.minimap_only_walks = sample.minimap_only_walks;
   // A minimap-only skip cannot save a traversal still needed by the menu.
   result.menu.stats.walks = result.stats.walks - result.minimap_only_walks;
   minimap.publish(sample.minimap, previous_map != map_binding.selection.layout());
-  menu.publish(previous_menu != menu_binding.selection.layout());
+  menu.publish(value, previous_menu != menu_binding.selection.layout());
   return result;
 }
 } // namespace phi

@@ -1,6 +1,7 @@
 #include "game/menu_observer.hpp"
 #include "game/menu/memory.hpp"
 #include "game/menu/capture.hpp"
+#include "game/menu/publication.hpp"
 #include "game/shared/ui_poll.hpp"
 #include "game/shared/observer_hooks.hpp"
 #include "game/menu/scan.hpp"
@@ -34,11 +35,33 @@ void capture_close(safetyhook::Context& ctx) {
 }
 } // namespace
 
+void detail::MenuPublication::publish(std::optional<MenuState> value, LogCallback logger) {
+  if (!value) {
+    return;
+  }
+  current = *value;
+  if (current == published_) {
+    return;
+  }
+
+  const auto previous = published_;
+  published_ = current;
+  if (logger) {
+    logger(
+      LogLevel::debug,
+      current == MenuState::open
+        ? "Menu open"
+        : current == MenuState::closed
+          ? "Menu closed"
+          : "Menu unknown; icon hidden"
+    );
+  }
+  changes.publish({previous, current});
+}
+
 struct MenuObserver::Impl {
   detail::ObserverHooks<safetyhook::MidHook> hooks;
-  Signal<MenuStateChanged> changes;
-  MenuState current = MenuState::unknown;
-  MenuState published = MenuState::unknown;
+  detail::MenuPublication state;
   uintptr_t module = 0;
   uintptr_t state_offset = 0;
   detail::UiIdentityCache identities;
@@ -47,28 +70,6 @@ struct MenuObserver::Impl {
   bool claimed = false;
   bool running = false;
   LogCallback logger = nullptr;
-
-  void publish(MenuState value) {
-    current = value;
-
-    if (value != published) {
-      auto previous = published;
-      published = value;
-
-      if (logger) {
-        logger(
-          LogLevel::debug,
-          value == MenuState::open
-            ? "Menu open"
-            : value == MenuState::closed
-              ? "Menu closed"
-              : "Menu unknown; icon hidden"
-        );
-      }
-
-      changes.publish({previous, value});
-    }
-  }
 
   void log_debug(const char* message) const {
     if (logger) {
@@ -159,7 +160,7 @@ bool MenuObserver::start(const UiRootLocation& location) {
   const auto root = impl.resolve_root();
   impl.log_layout();
   g_root.store(root, std::memory_order_release);
-  impl.current = detail::sample_menu(root, impl.state_offset, detail::read_memory);
+  impl.state.current = detail::sample_menu(root, impl.state_offset, detail::read_memory);
   impl.log_debug("Menu initial state sample ready");
   impl.log_debug("Menu enter hook creation begin");
   auto clear = safetyhook::MidHook::create(
@@ -222,26 +223,27 @@ detail::UiBinding MenuObserver::binding() {
 MenuPoll MenuObserver::poll() {
   auto& impl = *impl_;
   if (!impl.running) {
-    impl.publish(MenuState::unknown);
+    impl.state.publish(MenuState::unknown, impl.logger);
     return {};
   }
 
   const auto previous = impl.layout_selection.layout();
   impl.identities.stats = {};
-  auto result = sample(impl.resolve_root());
+  MenuPoll result;
+  const auto value = sample(impl.resolve_root(), result);
   result.stats = impl.identities.stats;
-  publish(previous != impl.layout_selection.layout());
+  publish(value, previous != impl.layout_selection.layout());
   return result;
 }
 
-void MenuObserver::publish(bool layout_changed) {
+void MenuObserver::publish(std::optional<MenuState> value, bool layout_changed) {
   if (layout_changed) {
     impl_->log_layout();
   }
-  impl_->publish(impl_->current);
+  impl_->state.publish(value, impl_->logger);
 }
 
-MenuPoll MenuObserver::sample(uintptr_t root) {
+std::optional<MenuState> MenuObserver::sample(uintptr_t root, MenuPoll& poll) {
   auto& impl = *impl_;
   const auto previous_root = g_root.load(std::memory_order_relaxed);
   g_root.store(root, std::memory_order_release);
@@ -251,16 +253,14 @@ MenuPoll MenuObserver::sample(uintptr_t root) {
   const auto captured = (after >> 1) != (impl.consumed >> 1);
   impl.consumed = after;
 
-  if (const auto value = detail::menu_poll_state(sampled, before, after)) {
-    impl.current = *value;
-  }
-  return {
+  poll = {
     {},
     captured,
     (before >> 1) != (after >> 1),
     ((before | after) & 1) != 0,
     root != previous_root,
   };
+  return detail::menu_poll_state(sampled, before, after);
 }
 
 ObserverStopResult MenuObserver::stop() noexcept {
@@ -281,16 +281,16 @@ ObserverStopResult MenuObserver::stop() noexcept {
   impl.running = false;
   impl.claimed = false;
   impl.layout_selection = {};
-  impl.current = MenuState::unknown;
+  impl.state.current = MenuState::unknown;
 
   return result;
 }
 
 MenuState MenuObserver::state() const {
-  return impl_->current;
+  return impl_->state.current;
 }
 
 Subscription MenuObserver::subscribe(std::function<void(const MenuStateChanged&)> callback) {
-  return impl_->changes.subscribe(std::move(callback));
+  return impl_->state.changes.subscribe(std::move(callback));
 }
 } // namespace phi
