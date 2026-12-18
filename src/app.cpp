@@ -178,7 +178,11 @@ public:
 
       if (sound_ready) {
         if (editor_.active()) {
-          // Consume detections during preview without interrupting the manual sound test.
+          // A long test clip must stop on mute or loss of the game's volume sample.
+          if (sound_requested_ && sound_gain(editor_.values().volume) <= 0.f) {
+            stop_sound();
+          }
+          // Consume detections during preview without interrupting an audible test.
           sound_policy_
             .update(treasure_state_, SoundEligibility::muted, TreasureSound::Clock::now());
         } else {

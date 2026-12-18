@@ -15,6 +15,9 @@ public:
   void begin();
   bool upload(const EditorTarget& target, D3D12_RECT panel);
   bool replay(const EditorTarget& target);
+  D3D12_RECT panel_bounds() const noexcept {
+    return panel_;
+  }
   void record(ID3D12GraphicsCommandList* list, const EditorTarget& target, float opacity);
   void release_gpu() noexcept;
 

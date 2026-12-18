@@ -264,7 +264,10 @@ library API:
   The panel fades in over 150 ms and out over 100 ms. During transitions the
   renderer blends the original scene over the finished panel. Closing replays
   the last CPU batches in the current fenced slot with a fresh scene copy,
-  without keeping input active or running the document again.
+  without keeping input active or running the document again. The SDR icon
+  and preview handles use disjoint scissors outside the current panel bounds,
+  including replay frames. The ImGui cursor remains above the panel. The HDR
+  icon is already drawn before the panel.
   The backend adds no queue, swapchain, window hook or wait. It converts UI
   colors to scRGB or HDR10 in the pixel shader. `editor_color` handles ImGui.
 - `editor_input` attaches a temporary subclass to the existing game window.
@@ -559,7 +562,8 @@ unchanged. Zero stops current playback without replaying events.
 Each request scales a fresh copy of the prepared 8-bit or 16-bit PCM wave on the
 worker. A successful play retains that copy until replacement or synchronous stop;
 a refused play retains the previous buffer. Gain changes affect the next playback,
-except mute or unknown settings, which queue a stop. The PCM gain is linear;
+except mute or unknown settings, which queue a stop. This also applies to a
+manual sound test while the editor is open. The PCM gain is linear.
 Wwise's slider gain curve has not been measured.
 See [audio volume observation](audio-volume-observation.md) for the supported layout
 and validation limits.

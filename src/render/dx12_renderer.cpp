@@ -392,8 +392,14 @@ bool Dx12Renderer::render(
     last_icon_ = hud;
   }
   const float icon_opacity = icon_fade_.advance(hud.visible, io.DeltaTime);
+  const auto panel = rml_editor_.prepare_frame(target, use_rml, io.DeltaTime);
   if (!hdr && icon_opacity > 0) {
-    draw_hud(last_icon_, icon_gpu, icon_opacity);
+    const auto& box = panel.bounds;
+    draw_outside_panel(
+      icon_rect(last_icon_, io.DisplaySize.y),
+      {float(box.left), float(box.top), float(box.right), float(box.bottom)},
+      [&] { draw_hud(last_icon_, icon_gpu, icon_opacity); }
+    );
   }
 
   ImGui::Render();
@@ -474,7 +480,8 @@ bool Dx12Renderer::render(
     );
   }
 
-  if (rml_editor_.record(list.Get(), target, use_rml, io.DeltaTime)) {
+  if (panel.opacity > 0) {
+    rml_editor_.record(list.Get(), target, panel.opacity);
     list->SetDescriptorHeaps(1, &srv);
   }
   ExternalTextureDraw external_textures(*draw_data);

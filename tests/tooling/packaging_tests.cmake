@@ -1,8 +1,13 @@
 cmake_minimum_required(VERSION 3.28)
 foreach(name PirateHatHUD.asi PirateHatHUD.ini modinfo.json LICENSE THIRD_PARTY_NOTICES.md
-    LICENSE-SafetyHook.txt LICENSE-DearImGui.txt LICENSE-Zydis.txt)
+    LICENSE-SafetyHook.txt LICENSE-DearImGui.txt LICENSE-Zydis.txt
+    LICENSE-RmlUi.txt LICENSE-FreeType.txt)
   if(NOT EXISTS "${STAGE_DIR}/${name}")
     message(FATAL_ERROR "Missing distribution file: ${name}")
+  endif()
+  file(SIZE "${STAGE_DIR}/${name}" size)
+  if(size EQUAL 0)
+    message(FATAL_ERROR "Empty distribution file: ${name}")
   endif()
 endforeach()
 foreach(name config.ini icon.png PirateHatHUD_treasure.wav)

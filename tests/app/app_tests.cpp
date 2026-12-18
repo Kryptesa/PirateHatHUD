@@ -1004,6 +1004,21 @@ int main() {
   CHECK(scenario.sound_play_polls == std::vector<unsigned>{2});
   CHECK(has("copy_log") && has("open_folder") && !has("save_editor"));
 
+  // A test clip is still playing when volume changes on the next poll.
+  for (const auto volume : {
+         phi::AudioVolumeState{true, 0, 100},
+         phi::AudioVolumeState{true, 100, 0},
+         phi::AudioVolumeState{false, 100, 100},
+       }) {
+    open_editor();
+    scenario.editor_actions =
+      {EditorAction::test_sound, EditorAction::none, EditorAction::none, EditorAction::cancel};
+    scenario.volumes = {{true, 100, 100}, {true, 100, 100}, volume};
+    CHECK(run() == AppExitDisposition::retain_module);
+    CHECK(scenario.sound_play_polls == std::vector<unsigned>{2});
+    CHECK(scenario.sound_stop_polls == std::vector<unsigned>{3});
+  }
+
   // Opening Explorer suspends the draft until the next hold, including its conflict baseline.
   open_editor();
   scenario.editor_polls.push_back(3);

@@ -594,25 +594,23 @@ bool RmlEditor::draw_apply(const EditorTarget& target, bool confirmed) noexcept 
   }
 }
 
-bool RmlEditor::record(
-  ID3D12GraphicsCommandList* list,
-  const EditorTarget& target,
-  bool visible,
-  float seconds
-) {
+PanelFrame RmlEditor::prepare_frame(const EditorTarget& target, bool visible, float seconds) {
   if (!impl_ || impl_->failed) {
-    return false;
+    return {};
   }
   const float opacity = impl_->fade.advance(visible, seconds);
   if (opacity <= 0 || (!visible && !impl_->backend.replay(target))) {
-    return false;
+    return {};
   }
+  return {impl_->backend.panel_bounds(), opacity};
+}
+
+void RmlEditor::record(ID3D12GraphicsCommandList* list, const EditorTarget& target, float opacity) {
   impl_->backend.record(list, target, opacity);
   if (!impl_->reported && impl_->logger) {
     impl_->logger(LogLevel::debug, "RmlUi DX12 editor recorded");
     impl_->reported = true;
   }
-  return true;
 }
 
 void RmlEditor::release_gpu() noexcept {

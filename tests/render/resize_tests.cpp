@@ -525,6 +525,19 @@ int main() {
   CHECK(pixels.icon > 170 && pixels.icon < 185);
   CHECK(sample(0.1f));
   CHECK(pixels.button == 0 && pixels.icon == 0);
+  // An opaque SDR preview over Apply must leave the panel visible and clickable.
+  auto overlap = initial;
+  overlap.preview = {true, 1100, 545, 2.5f};
+  CHECK(editor.show(overlap));
+  io.AddMousePosEvent(630, 210);
+  editor_input::frame_seconds = 0.25f;
+  CHECK(draw());
+  CHECK(check_panel_pixels(device.Get(), queue.Get(), swap.Get()) == 0);
+  CHECK(click(1173, 607));
+  CHECK(editor.poll() == EditorAction::apply);
+  editor.close();
+  CHECK(sample(0.25f));
+
   // A real detection has no editor. A hidden snapshot may carry new coordinates.
   editor_input::frame_seconds = 0.09f;
   const auto sdr = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;

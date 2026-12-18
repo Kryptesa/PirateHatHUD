@@ -18,6 +18,11 @@ struct EditorTarget {
   DXGI_COLOR_SPACE_TYPE space;
 };
 
+struct PanelFrame {
+  D3D12_RECT bounds{};
+  float opacity{};
+};
+
 class RmlEditor {
 public:
   RmlEditor();
@@ -27,8 +32,8 @@ public:
   bool
   draw(EditorPanel& panel, unsigned generation, const EditorTarget& target, EditorAction& action);
   bool draw_apply(const EditorTarget& target, bool confirmed) noexcept;
-  bool
-  record(ID3D12GraphicsCommandList* list, const EditorTarget& target, bool visible, float seconds);
+  PanelFrame prepare_frame(const EditorTarget& target, bool visible, float seconds);
+  void record(ID3D12GraphicsCommandList* list, const EditorTarget& target, float opacity);
   void release_gpu() noexcept;
 
 private:

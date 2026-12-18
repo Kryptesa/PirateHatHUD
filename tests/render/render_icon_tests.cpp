@@ -67,6 +67,23 @@ int main() {
   CHECK(!supported_draw(data, icon));
 
   ImGui::NewFrame();
+  const IconRect panel{32, 32, 200, 200};
+  const auto image = [&] {
+    ImGui::GetBackgroundDrawList()->AddImage(ImTextureRef(icon), {10, 10}, {54, 54});
+  };
+  draw_outside_panel({40, 40, 54, 54}, panel, image);
+  CHECK(ImGui::GetBackgroundDrawList()->VtxBuffer.empty());
+  draw_outside_panel({10, 10, 54, 54}, panel, image);
+  ImGui::Render();
+  const auto& clipped = *ImGui::GetDrawData();
+  CHECK(supported_draw(clipped, icon) && clipped.CmdLists.Size == 1);
+  // Two disjoint scissors leave the top and left of the same quad visible.
+  const auto& commands = clipped.CmdLists[0]->CmdBuffer;
+  CHECK(commands.Size == 2);
+  CHECK(commands[0].ClipRect.w == 32);
+  CHECK(commands[1].ClipRect.y == 32 && commands[1].ClipRect.z == 32);
+
+  ImGui::NewFrame();
   ImGui::GetForegroundDrawList()->AddText({10, 10}, IM_COL32_WHITE, "Unexpected text");
   ImGui::Render();
   auto& text = *ImGui::GetDrawData();

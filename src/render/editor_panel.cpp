@@ -1,5 +1,5 @@
 #include "render/editor_panel.hpp"
-#include "render/icon_rect.hpp"
+#include "render/icon_draw_data.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -646,7 +646,13 @@ void EditorPanel::preview_at(ImVec2 origin, ImVec2 size, const editor_input::Inp
   }
   const bool hovered = drag_icon(size, ImGui::GetIO().MousePos, false, dragging_icon_);
   if (values.preview.visible) {
-    draw_icon_frame(icon_rect(values.preview, display_.y), hovered, dragging_icon_);
+    const auto icon = icon_rect(values.preview, display_.y);
+    constexpr float pad = kIconPadding + 4.f; // Include the antialiased outer stroke.
+    draw_outside_panel(
+      {icon.left - pad, icon.top - pad, icon.right + pad, icon.bottom + pad},
+      {origin.x, origin.y, origin.x + size.x, origin.y + size.y},
+      [&] { draw_icon_frame(icon, hovered, dragging_icon_); }
+    );
   }
 }
 
