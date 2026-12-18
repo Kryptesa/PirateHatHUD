@@ -43,8 +43,16 @@ for measurements, experimental schedules and rollback criteria.
 - [ ] Repeat matched foreground routes and measure background CPU, frame times
   and hold-to-open latency against the editor baseline. Include a separate
   1.2.12 control for gameplay. Check loading, UI replacement and layout recovery.
-- [ ] Run isolated CrimsonRoute and WaypointRoute comparisons in both load orders,
-  scanner regressions, resize and shutdown checks.
+- [x] Run the two-cache scanner regression and the first
+  [route compatibility checks](docs/route-mod-compatibility.md) on EXE 1.0.0.4090.
+  CrimsonRoute 9.6.1 with Crimson Mod Menu 1.6.1 passed both maps and F9.
+  WaypointRoute 1.2.10 skipped every road tile both alone and with P3b.
+- [x] Load PirateHatHUD before Crimson Mod Menu and CrimsonRoute. Stop the HUD
+  in game and verify that the worker exits, F9 stops opening the editor and a
+  new route appears on both maps. The DLL stays mapped for hook safety.
+- [ ] Check manual resize and game shutdown with CrimsonRoute. Repeat the
+  WaypointRoute comparison when its standalone build can draw a route on the
+  tested game.
 
 ### Deferred experiments
 
@@ -185,9 +193,9 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 - [x] Share the preview panel and styles. Keep the existing DX12 queue, input
   session, HUD icon and ImGui fallback. Embed the document and UI dependencies.
 - [x] Exercise WARP resize, fenced submissions, panel readback and editing.
-- [ ] Verify the game with CrimsonRoute and WaypointRoute, including queue
-  selection, menu and minimap discovery, editor input and normal treasure alerts.
-  Check ReShade and frame generation with the same settings as the baseline.
+- [ ] Complete the remaining route checks above, including normal treasure alerts
+  and editor input with a working WaypointRoute baseline. Check ReShade and
+  frame generation with the same settings as the baseline.
 
 ## 1.3.0 validation
 

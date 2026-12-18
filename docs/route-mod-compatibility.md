@@ -1,5 +1,89 @@
 # Route mod compatibility investigation
 
+## P3b on Steam EXE 1.0.0.4090, 2026-12-18
+
+Tested commit `77fd2ee` (Release source `d6ae315fe9af7555`) on Steam build
+27471360 with Ultimate ASI Loader 9.7.4 and an RTX 5080. PirateHatHUD used
+debug logging, the F9 toggle and DXGI color space 12. Only the in-game
+stop test used an unload binding.
+The order below is the ASI order reported by Windows. Worker threads can
+start logging in a different order. Each route mod ran separately.
+
+### WaypointRoute 1.2.10
+
+The [main archive](https://www.nexusmods.com/crimsondesert/mods/3931?tab=files&file_id=21040)
+used its stock Present configuration with only `Log=Full` changed. The control
+run loaded WaypointRoute alone at 13:34:45 UTC. The player set a waypoint and
+saw no route. The second launch at 13:37:52 UTC loaded PirateHatHUD followed
+by WaypointRoute with the same route INI.
+
+Both sessions logged one archive, all 8,034 tiles skipped, zero nodes and zero
+segments. Both captured a D3D12 queue through Streamline, found the map objects
+and reported changing player coordinates and rotation. Neither recorded a drawn
+route. The empty road graph reproduces without PirateHatHUD. This blocks a
+positive route compatibility result for this version. The precise cause of
+the skipped tiles remains unknown.
+
+In the paired session PirateHatHUD initialized its overlay, detected treasure
+and followed two menu open/close sequences with minimap visibility changes.
+The scanner regression also returned one candidate for each tested type with
+both observer caches populated.
+
+### CrimsonRoute 9.6.1 and Crimson Mod Menu 1.6.1
+
+The launch at 13:41:56 UTC loaded [Crimson Mod Menu](https://www.nexusmods.com/crimsondesert/mods/4701?tab=files&file_id=27546),
+[CrimsonRoute](https://www.nexusmods.com/crimsondesert/mods/3175?tab=files&file_id=26673)
+and PirateHatHUD, in that order. This version delegates rendering to Crimson
+Mod Menu. Its Present backend initialized a 2560×1440 overlay. PirateHatHUD
+selected the second swapchain and submitted its first frame. The initial
+`ResizeBuffers` error `0x80070057` also occurred with P3b alone and in the
+WaypointRoute pair. All three sessions subsequently initialized the HUD.
+
+At 13:45:33.594 UTC CrimsonRoute logged a successful 331.6 m road route with
+92 points in 235 ms. The native world route generated 92 points. The next
+map summary reported `minimap_presented=1`, `minimap_drawable=1` and
+`overlay_should_draw=1`. PirateHatHUD detected an active treasure, hid the
+minimap state while the menu was open and recovered it on close. No
+`queue_unavailable` failure appeared. Crimson Mod Menu logged dropped inventory
+and diagnostic records during startup, so the logs may be incomplete.
+
+At 13:46:23.339 UTC the world map also reported `world_map_presented=1`
+and `world_map_drawable=1` with the same 92 points. The player confirmed a
+visible line on both maps and a working HUD editor. In one F9 trial the
+hotkey waited 16 ms in the queue. The editor opened 508 ms after dequeue
+and recorded its first RmlUi frame 24 ms later. This includes the 500 ms
+hold and does not measure display latency.
+
+Crimson Mod Menu used F5 for settings and F6 for its radial menu. Automatic
+movement was disabled. Enabling it with the default binding would share F9
+with PirateHatHUD.
+
+#### PirateHatHUD first and in-game stop
+
+For the 13:50:16 UTC launch, a temporary `version.ini` set
+`LoadExtraPlugins=PirateHatHUD.asi` under `[globalsets]`. Windows listed
+PirateHatHUD, Crimson Mod Menu and CrimsonRoute in that order. This verifies
+module order only. Crimson Mod Menu logged its Present boundary 7 ms before
+PirateHatHUD reported DX12 hook installation. The startup `ResizeBuffers`
+error recurred and the HUD initialized on the second swapchain.
+
+CrimsonRoute built an 88-point route and generated its world map geometry.
+Holding F9 opened the editor. After the editor closed, Ctrl+Shift+F11
+requested a stop at 13:52:00.837 UTC. PirateHatHUD logged that it disabled
+the radius override, then reported `Stopped; DLL retained` 52 ms after the
+request. The game remained responsive in the same process. The HUD worker
+thread had exited and the ASI was still mapped. Holding F9 no longer opened
+the editor. This tests a runtime stop with the DLL retained for hook safety.
+
+At 13:52:06.479 UTC a different destination produced a 91-point route in
+47 ms. CrimsonRoute generated 91 world map points and reported a presented,
+drawable minimap. The player confirmed both lines remained visible.
+No `queue_unavailable` failure appeared. The original HUD INI was restored
+and verified by SHA-256, and the temporary loader override was removed.
+These sessions did not test a manual resize or both route mods together.
+
+## Historical investigation, 2026-11-08
+
 Static inspection on 2026-11-08 compared PirateHatHUD 1.2.2 with the supplied
 [CrimsonRoute](https://www.nexusmods.com/crimsondesert/mods/3175) 9.1.0 and
 [WaypointRoute](https://www.nexusmods.com/crimsondesert/mods/3931) 1.2.8 archives.
