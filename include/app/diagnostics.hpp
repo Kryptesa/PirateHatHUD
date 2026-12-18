@@ -16,16 +16,17 @@ class PollDiagnostics {
 public:
   using Clock = std::chrono::steady_clock;
   void begin(bool enabled);
-  void record(Clock::duration& total, UiPollStats stats = {});
+  void record(Clock::duration& total);
+  void record_ui(const UiPollStats& stats, bool urgent);
   void end();
 
-  Clock::duration treasure{}, ui{}, audio{};
+  Clock::duration treasure{}, audio{}, other{};
 
 private:
   Clock::time_point start_{}, mark_{}, previous_{};
-  Clock::duration max_gap_{};
+  Clock::duration max_gap_{}, ui_time_{};
   UiPollStats ui_{};
-  unsigned polls_{};
+  unsigned polls_{}, samples_{}, urgent_{};
   double start_cpu_ms_{};
 };
 } // namespace phi

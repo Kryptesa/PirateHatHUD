@@ -1,6 +1,6 @@
 #include "app.hpp"
 #include "app/diagnostics.hpp"
-#include "app/ui_schedule_trial.hpp"
+#include "app/ui_schedule.hpp"
 #include "features/treasure_indicator.hpp"
 #include "features/treasure_sound.hpp"
 #include "game/treasure_observer.hpp"
@@ -118,28 +118,30 @@ public:
         indicator_.set_settings(indicator_settings(settings));
         sound_policy_.set_cooldown(settings.sound_cooldown_ms);
         applied = settings;
-        comparison_.reset();
       }
     };
 
     for (;;) {
-      refresh_settings();
-      if (config.treasure_range.enabled) {
-        treasure_range_.poll(applied.treasure_radius);
-      }
-      const bool detailed = log_level <= LogLevel::debug;
-      UiTrialInput input;
-      UiTrialResult result;
-      poll_observers(sound_ready, detailed, input, result);
-      result.input_time = TreasureIndicator::Clock::now();
-      indicator_.update(result.input_time);
-
+      diagnostics_.begin(log_level <= LogLevel::debug);
       const auto actions = poll_hotkeys(
         config.toggle_hotkey,
         config.unload_hotkey,
         graphics_started_ && editor_.available(),
         editor_.active()
       );
+
+      refresh_settings();
+      if (config.treasure_range.enabled) {
+        treasure_range_.poll(applied.treasure_radius);
+      }
+      diagnostics_.record(diagnostics_.other);
+      observer_.poll();
+      diagnostics_.record(diagnostics_.treasure);
+      if (sound_ready) {
+        audio_volume_.poll();
+        diagnostics_.record(diagnostics_.audio);
+      }
+
       if (actions.toggle) {
         enabled_ = !enabled_;
         log(LogLevel::info, enabled_ ? "Mod enabled by hotkey" : "Mod disabled by hotkey");
@@ -163,6 +165,8 @@ public:
         }
       }
 
+      refresh_ui(actions.foreground);
+      diagnostics_.end();
       if (config.show_icon) {
         publish_hud();
       }
@@ -175,28 +179,14 @@ public:
       if (sound_ready) {
         if (editor_.active()) {
           // Consume detections during preview without interrupting the manual sound test.
-          result.eligibility = SoundEligibility::muted;
-          result.sound_time = TreasureSound::Clock::now();
-          result.notify =
-            sound_policy_.update(treasure_state_, result.eligibility, result.sound_time);
+          sound_policy_
+            .update(treasure_state_, SoundEligibility::muted, TreasureSound::Clock::now());
         } else {
-          update_sound(applied.sound_volume_percent, result);
+          update_sound(applied.sound_volume_percent, actions.foreground);
         }
       }
 
-      if (detailed && log_level <= LogLevel::debug) {
-        if (!comparison_) {
-          comparison_.emplace();
-        }
-        result.enabled = enabled_;
-        result.preview = editor_.active();
-        comparison_->observe(input, result, indicator_, sound_policy_);
-      } else {
-        comparison_.reset();
-      }
-
-      // Keep menu visibility sampling responsive without busy-waiting. Windows may
-      // round this timeout up according to the system timer resolution.
+      // Keep input, captures and editor actions responsive between scheduled UI samples.
       Sleep(5);
     }
   }
@@ -287,31 +277,30 @@ private:
     }
   }
 
-  void poll_observers(bool sound_ready, bool detailed, UiTrialInput& input, UiTrialResult& result) {
-    diagnostics_.begin(detailed);
-    observer_.poll();
-    diagnostics_.record(diagnostics_.treasure);
-    if (detailed) {
-      input = {
-        UiTrialInput::Clock::now(),
-        treasure_state_,
-        game_is_foreground(),
-        menu_.capture_pending()
-      };
+  void refresh_ui(bool foreground) {
+    const auto now = UiSchedule::Clock::now();
+    // Advance the return timer even on skipped turns. Validate a newly visible HUD
+    // before publishing it, including a delay shortened by a live settings edit.
+    indicator_.update(now);
+    const bool revealing =
+      last_hud_ && !last_hud_->visible && indicator_.hud_state(enabled_).visible;
+    const auto request = ui_schedule_.request(
+      now,
+      {treasure_state_, enabled_, editor_.active(), foreground},
+      menu_.capture_pending(),
+      revealing
+    );
+    diagnostics_.record(diagnostics_.other);
+    if (request == UiSchedule::Request::skip) {
+      return;
     }
+
     const auto ui = poll_ui(minimap_, menu_);
-    diagnostics_.record(diagnostics_.ui, ui.stats);
-    if (detailed) {
-      result.menu = menu_state_;
-      result.minimap = minimap_state_;
-      result.menu_poll = ui.menu;
-      result.minimap_walks = ui.minimap_only_walks;
+    if (ui.menu.captured || ui.menu.during_sample || ui.menu.opening_latched) {
+      ui_schedule_.follow_up();
     }
-    if (sound_ready) {
-      audio_volume_.poll();
-      diagnostics_.record(diagnostics_.audio);
-    }
-    diagnostics_.end();
+    diagnostics_.record_ui(ui.stats, request == UiSchedule::Request::urgent);
+    indicator_.update(UiSchedule::Clock::now());
   }
 
   void publish_hud() {
@@ -450,13 +439,14 @@ private:
       (volume_percent / 100.0f);
   }
 
-  void update_sound(int volume_percent, UiTrialResult& result) {
+  void update_sound(int volume_percent, bool foreground) {
     auto eligibility = SoundEligibility::blocked;
     float gain = 0.0f;
     if (
       enabled_ &&
       minimap_state_ == MinimapState::visible &&
       menu_state_ == MenuState::closed &&
+      foreground &&
       game_is_foreground()
     ) {
       gain = sound_gain(volume_percent);
@@ -466,10 +456,10 @@ private:
     if (eligibility != SoundEligibility::audible) {
       stop_sound();
     }
-    result.eligibility = eligibility;
-    result.sound_time = TreasureSound::Clock::now();
-    result.notify = sound_policy_.update(treasure_state_, eligibility, result.sound_time);
-    if (result.notify && sound_.play(gain)) {
+    if (
+      sound_policy_.update(treasure_state_, eligibility, TreasureSound::Clock::now()) &&
+      sound_.play(gain)
+    ) {
       sound_requested_ = true;
     }
   }
@@ -522,7 +512,7 @@ private:
   ExitState& exit_;
   TreasureIndicator indicator_;
   PollDiagnostics diagnostics_;
-  std::optional<UiScheduleComparison> comparison_;
+  UiSchedule ui_schedule_;
   std::optional<HudState> last_hud_;
   TreasureSound sound_policy_;
   SoundPlayer sound_;

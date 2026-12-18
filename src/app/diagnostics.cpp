@@ -173,16 +173,29 @@ void PollDiagnostics::begin(bool enabled) {
     start_ = mark_;
     start_cpu_ms_ = worker_cpu_ms();
   }
+  if (previous_ != Clock::time_point{}) {
+    max_gap_ = std::max(max_gap_, mark_ - previous_);
+  }
+  previous_ = mark_;
   ++polls_;
 }
 
-void PollDiagnostics::record(Clock::duration& total, UiPollStats stats) {
+void PollDiagnostics::record(Clock::duration& total) {
   if (!polls_) {
     return;
   }
   const auto now = Clock::now();
   total += now - mark_;
   mark_ = now;
+}
+
+void PollDiagnostics::record_ui(const UiPollStats& stats, bool urgent) {
+  if (!polls_) {
+    return;
+  }
+  record(ui_time_);
+  ++samples_;
+  urgent_ += urgent;
   ui_ += stats;
 }
 
@@ -190,10 +203,6 @@ void PollDiagnostics::end() {
   if (!polls_) {
     return;
   }
-  if (previous_ != Clock::time_point{}) {
-    max_gap_ = std::max(max_gap_, mark_ - previous_);
-  }
-  previous_ = mark_;
   const auto elapsed = mark_ - start_;
   if (elapsed < std::chrono::seconds(5)) {
     return;
@@ -207,8 +216,8 @@ void PollDiagnostics::end() {
   std::snprintf(
     summary,
     sizeof(summary),
-    "Observer P3: elapsed_ms=%.1f worker_cpu_ms=%.1f polls=%u max_gap_ms=%.2f "
-    "treasure_ms=%.2f ui_ms=%.2f audio_ms=%.2f "
+    "Observer P3b: elapsed_ms=%.1f worker_cpu_ms=%.1f polls=%u max_input_gap_ms=%.2f "
+    "treasure_ms=%.2f ui_ms=%.2f audio_ms=%.2f other_ms=%.2f ui_samples=%u urgent=%u "
     "ui_walks=%u shared_walks=%u entries=%u reads=%u cold_queries=%u "
     "boundary_queries=%u rejected=%u copy_failures=%u",
     ms(elapsed),
@@ -216,8 +225,11 @@ void PollDiagnostics::end() {
     polls_,
     ms(max_gap_),
     ms(treasure),
-    ms(ui),
+    ms(ui_time_),
     ms(audio),
+    ms(other),
+    samples_,
+    urgent_,
     ui_.walks,
     ui_.shared_walks,
     ui_.entries,
@@ -228,7 +240,7 @@ void PollDiagnostics::end() {
     ui_.copy_failures
   );
   log(LogLevel::debug, summary);
-  const auto last = mark_;
+  const auto last = previous_;
   *this = {};
   previous_ = last;
 }

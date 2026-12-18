@@ -155,6 +155,8 @@ poll_hotkeys(HotkeyBinding toggle, HotkeyBinding unload, bool editor_available, 
     input.key_state = GetAsyncKeyState(toggle.key);
     input.modifiers = modifiers;
   }
-  return state.toggle.sample(actions, input, detail::ToggleGesture::Clock::now());
+  auto result = state.toggle.sample(actions, input, detail::ToggleGesture::Clock::now());
+  result.foreground = true;
+  return result;
 }
 } // namespace phi

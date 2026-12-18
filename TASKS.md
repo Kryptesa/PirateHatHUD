@@ -1,19 +1,19 @@
 # PirateHatHUD roadmap
 
-## Priority — Observer CPU cost and input latency
+## Observer CPU and input latency — P3b validated in gameplay
 
-See the [observer audit and migration plan](docs/observer-audit.md) for evidence,
-compatibility requirements, performance targets and rollback criteria.
-Test P3a first, then P3b and P3c separately. Keep the existing hooks.
-Target less than 5% of one logical processor during normal gameplay.
+Keep P3b for 1.3.0. The worker used 1.81% of one logical processor during
+focused gameplay, below the 5% target. Next, complete [release validation](#130-validation)
+and the compatibility checks below. See the [observer audit](docs/observer-audit.md)
+for measurements, experimental schedules and rollback criteria.
+
+### Completed work
 
 - [x] Audit the released polling path and editor branch. Reproduce the region
   query cost locally and run the existing Release suite against the reader experiment.
 - [x] **P0 field sample.** Measure editor latency and background CPU with the
   scoped reader. Hold the backport. The worker still used about 90% of one
   logical processor.
-- [ ] **P0 controls.** Separate query, copy and radius costs. Collect matched
-  foreground CPU and frame times and an isolated 1.2.12 baseline before shipping.
 - [x] **P1a research.** Test cached roots against live discovery and check
   existing capture semantics. Reject target-only validation for admitting output.
 - [x] **P1b replay.** Compare three schedules on synthetic observations with
@@ -21,33 +21,39 @@ Target less than 5% of one logical processor during normal gameplay.
   a missed close. Keep the menu-first trial observational.
 - [x] **P1b field sample.** Compare short and sustained openings, treasure
   detection, input gaps and worker CPU. Both paired schedules had stale samples.
-- [ ] **P1b remaining checks.** Verify root replacement, layout recovery and
-  actual menu-first ordering before enabling any minimap skips.
-- [ ] **P1c (on hold).** Enable only proven skips. Service input first, prioritize capture
-  changes and revalidate before resuming. Preserve the 500 ms hold, HUD return
-  delay, blocked detections and sound suppression.
 - [x] **P2 implementation.** Share one validated pass per due layout. Compare
   with separate reads on both layouts and test independent recovery and ambiguity.
 - [x] **P2 field sample.** Confirm one shared walk per steady poll. Worker
   CPU remained high as the loop ran more frequently. Record the input gap.
-- [ ] **P2 remaining checks.** Compare matched foreground routes, loading,
-  HUD return, alerts, frame times and route compatibility against P1b.
 - [x] **P3a reader.** Check single resident pages with `QueryWorkingSetEx`.
   Preserve exact copies and strict validation for cold and cross-page reads.
   Keep P2 scheduling and the shared traversal for a controlled comparison.
 - [x] **P3a field sample.** Worker CPU fell from 82.6% to 13.6% of one
   logical processor during focused gameplay. UI sampling rose to 161 Hz.
-- [ ] **P3a remaining checks.** Measure hold-to-open latency and exercise
-  map transitions, HUD return, alerts and radius changes.
-- [ ] **P3b.** Cap routine UI refresh at 20 Hz. Service input independently
-  and validate immediately on relevant captures and before admitting output.
-- [ ] **P3c.** Use existing treasure captures and consumer demand to reduce
-  idle audio and UI reads. Keep recovery, radius ownership and live INI behavior.
-  Test a message-aware wait with bounded wakeups for captures and key releases.
-- [ ] **P4.** Only pursue a minimap event source if measured costs justify it
-  and it covers ancestor visibility changes and UI replacement.
-- [ ] Before shipping each candidate, run isolated CrimsonRoute and WaypointRoute
-  comparisons, both load orders, scanner regressions, resize and shutdown checks.
+- [x] **P3b implementation.** Cap routine UI refresh at 20 Hz. Service input
+  independently and validate immediately on menu captures, treasure state
+  changes, focus, toggle, preview transitions and HUD return.
+- [x] **P3b field sample.** Compare focused gameplay against P3a. Worker CPU
+  fell from 13.62% to 1.81%. Routine UI checks ran at 19.2 Hz and input at
+  178.8 Hz. The largest observed input gap was 8.52 ms. The player confirmed
+  normal operation after testing.
+
+### Before release
+
+- [ ] Repeat matched foreground routes and measure background CPU, frame times
+  and hold-to-open latency against the editor baseline. Include a separate
+  1.2.12 control for gameplay. Check loading, UI replacement and layout recovery.
+- [ ] Run isolated CrimsonRoute and WaypointRoute comparisons in both load orders,
+  scanner regressions, resize and shutdown checks.
+
+### Deferred experiments
+
+- **P1b/P1c.** Keep the rejected paired skips disabled. Recheck menu-first
+  ordering, root replacement and recovery before considering a minimap skip.
+- **P3c.** Revisit idle audio and UI reads or message-aware waits only if
+  measurements show a remaining cost. Separate radius and reader costs first.
+- **P4.** Keep existing hooks. Revisit a minimap event source only if needed
+  and only with coverage for ancestor visibility changes and UI replacement.
 
 ## 1.3.0 — Refactoring, fixes and live configuration
 
@@ -81,8 +87,8 @@ from 1.2.12. Keep each stage in focused commits with regression tests.
 - [x] Move environment and loaded-module diagnostics out of `src/app.cpp`.
 - [x] Give the icon and sound a single source of truth for F9 enablement.
   Keep the radius override independent of F9.
-- [x] Simplify the `AppSession` loop while preserving observer polling order,
-  hotkey handling and shutdown behavior.
+- [x] Service hotkeys first in `AppSession`. Preserve minimap-before-menu
+  publication and shutdown behavior.
 - [x] Publish the initial `HudState` and subsequent snapshots only when they change.
 - [x] Resolve the shared UI root slot once per session. Keep live object validation
   and layout selection independent for the minimap and menu observers.
@@ -187,6 +193,7 @@ when the toggle binding is empty or the graphics hooks are unavailable.
 
 - [x] Validate stages 1–5 with a Release build, formatting, `architecture-check` and CTest.
 - [x] Build Release, check formatting and architecture and run all 34 tests after stages 6–8.
+- [x] Validate P3b in Release with formatting, architecture checks and all 35 tests.
 - [x] Exercise ImGui controls, drag placement, numeric edits, scrolling, focus loss
   and input cleanup. Inspect WARP output at 720p and 1080p and exercise fenced
   atlas uploads in SDR, scRGB and HDR10 with the GPU queue held.

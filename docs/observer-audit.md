@@ -1,13 +1,13 @@
 # Observer audit and migration plan
 
-Reviewed 2026-12-18 against `v1.2.12`, `ed430dc` and the uncommitted UI reader experiment.
-This is a proposal. [Architecture](architecture.md) describes the implementation.
+The original review compared `v1.2.12`, `ed430dc` and the UI reader experiment.
+[Architecture](architecture.md) describes the current implementation.
 
-**Decision after P2.** Keep the shared traversal and the current hooks.
-First isolate page validation cost at the current cadence. Then limit routine
-UI sampling to 20 Hz with independent input service. Finally remove idle work
-using existing captures. P1c stays on hold because both paired trials returned
-stale samples. Preserve thread ownership and published state semantics.
+**Decision after P3b.** Keep the shared traversal, page checks, 20 Hz routine
+UI schedule and existing hooks for 1.3.0. The foreground worker met the CPU
+target. Prioritize release validation and compatibility. Keep P1c on hold
+because both paired trials returned stale samples. Defer P3c and P4 unless
+further measurements show a need.
 
 ## What we measured
 
@@ -434,7 +434,49 @@ revalidate before admitting HUD or sound output. Preserve existing unknown-state
 handling, blocked detections, return delay and the full 500 ms hold. Compare
 against P3a separately. Continue measuring input gaps even if worker CPU falls.
 
-### P3c. Remove idle reads where the consumer supplies a trigger
+#### P3b implementation and field checks
+
+The owner drains hotkeys first on every short turn. Treasure polling, editor
+actions and the HUD timer continue between UI samples. A menu capture requests
+a paired walk on the current turn and a follow-up on the next. Treasure state,
+focus, toggle and editor transitions also request validation. The owner checks
+for a newly visible HUD before publication, including a shortened return delay.
+A missed hook or independent visibility change can remain unseen for one
+routine interval plus scheduling delay. Test that bound on quick menu changes.
+The P1b replay remains available offline. Skipped turns have no fresh UI ground
+truth for a live replay.
+
+Use five-second `Observer P3b` summaries. Divide `ui_samples - urgent` by
+elapsed seconds for the routine rate and `ui_ms` by `ui_samples` for cost per
+sample. `polls` counts input turns. `max_input_gap_ms` measures the time between
+turn starts, including work and sleep. Compare thread CPU with the P3a field
+sample under the same conditions. Check sustained gameplay and then rapid
+opening and closing, loading, tabbing away, F9 taps and 500 ms holds. Verify
+that a hidden minimap prevents new alerts and that muted or blocked detections
+are consumed according to the existing policy.
+
+#### P3b field sample, 2026-12-18
+
+Game 1.0.0.4090, Release source `d6ae315fe9af7555`. Windows thread counters
+covered 13:21:09.985–13:22:12.963 UTC. The game stayed in focus with the menu
+closed and the minimap visible. The worker used 1.141 CPU seconds in 62.978
+wall seconds. The table compares separate sessions in the same UI state.
+
+| Metric | P3a | P3b |
+| --- | ---: | ---: |
+| Worker CPU share of one logical processor | 13.62% | 1.81% |
+| Shared walks per second | 160.9 | 19.2 |
+| Mean elapsed time per UI sample | 0.818 ms | 0.858 ms |
+| Maximum observed input gap | 9.11 ms | 8.52 ms |
+
+The 11 complete P3b diagnostic windows covered 55.024 s. They recorded 9,841
+input turns (178.8 Hz), 1,057 paired samples and no urgent requests. Of
+1,188,068 UI reads, 2,114 crossed a page boundary. There were no cold queries,
+rejections or copy failures. The player subsequently confirmed normal operation.
+The quiet sample did not exercise urgent scheduling or measure frame times,
+background CPU or physical key-down to first visible editor frame.
+
+### P3c. Remove idle reads where the consumer supplies a trigger (deferred)
 
 - Ask for a volume sample when a detection could notify, including the first
   eligible sample after loading and manual sound tests. Continue checking at

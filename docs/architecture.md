@@ -165,15 +165,18 @@ in the same task, including any constraints passed to delegated agents.
 - `app`: composition, polling and exception-safe shutdown. The checker classifies
   `include/app/` and `src/app/` as application internals. `app/diagnostics` reports
   the environment, settings and loaded graphics modules.
-  `app/ui_schedule_trial` compares alternative UI sampling schedules at debug
-  and trace levels. The owner checks pending menu captures without consuming
-  them before the two UI reads. Only the real menu poll drains the latch. It
-  reports capture, race and root replacement flags without exposing addresses.
-  Trials replay the same observations and timestamps through private copies of
-  the indicator and sound policies. They never read game memory, invoke hooks,
-  dispatch events or issue HUD or playback requests. A settings change or leaving
-  debug mode discards trial state. Logging summaries retains the trial deadlines,
-  cooldowns and readiness history. The reference polling order stays unchanged.
+  The owner services hotkeys at the start of each short turn and keeps polling
+  treasure and audio independently of UI discovery. `app/ui_schedule` schedules
+  routine paired samples 50 ms apart on a monotonic clock. Missed deadlines
+  never accumulate. A pending menu capture, treasure or focus change, mod toggle,
+  editor transition or newly visible HUD requests immediate validation. Only
+  the actual menu poll drains the latch. A capture requires a follow-up on the
+  next turn because hooks run before the corresponding write. The indicator
+  advances its return timer even between samples. Publication and sound decisions
+  use the validated state after any due sample. A visibility change without a
+  capture can wait until the next routine sample plus owner-thread scheduling.
+  Debug summaries separate input turns, UI samples and urgent requests.
+  `app/ui_schedule_trial` retains the earlier replay experiments in tests only.
   `main.cpp` starts the
   worker and unloads only when the application explicitly permits it.
   App maps settings to a renderer-owned draft and publishes the live HUD independently.
@@ -378,8 +381,8 @@ no global string-based bus is required.
 `MinimapObserver` installs no hooks. It samples a guarded pointer chain in `poll()`
 and publishes typed visibility changes on the owner thread. Unknown observations
 suppress the icon, including in force_show mode. Treasure state is retained while
-the minimap is hidden. Application composition polls all observers before
-publishing any HUD changes, then stops all observers and resets subscriptions
+the minimap is hidden. Application composition polls due observers before
+publishing HUD changes, then stops all observers and resets subscriptions
 before graphics shutdown. The minimap observer may restart after stop; treasure
 hook retirement rules do not apply to it. See [minimap observation](minimap-observation.md)
 for the native canvas/ancestor checks, remaining layout limitations and validation evidence.
@@ -439,7 +442,7 @@ duplicate type or failed minimap canvas check affects only its own target.
 Resolved roots are never reused for discovery on another turn. The menu hook
 still uses the latest root solely to filter incoming captures.
 The menu state displacement is extracted from the two exact MOV encodings and
-must agree; startup and every poll sample that field, including an open menu.
+must agree. Startup and every scheduled menu sample read that field, including an open menu.
 A unique executable instruction pair (clear RCX / set RBX, delta 0x141) is required.
 Hooks capture atomics only, filter by resolved root, and latch openings between polls.
 Events and diagnostics run on the owner thread. Unknown or duplicate identities suppress

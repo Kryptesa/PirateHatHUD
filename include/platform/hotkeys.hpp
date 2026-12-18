@@ -48,6 +48,7 @@ struct HotkeyActions {
   bool unload = false;
   bool editor = false;
   bool cancel = false;
+  bool foreground = false; // Focus at the time poll_hotkeys serviced input.
 };
 
 // Owner-thread edge detection; ignore Windows' shared, unreliable "recent press" bit.

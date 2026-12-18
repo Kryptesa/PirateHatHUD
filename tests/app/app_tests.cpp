@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "app/ui_schedule.hpp"
 #include "game/treasure_observer.hpp"
 #include "game/minimap_observer.hpp"
 #include "game/menu_observer.hpp"
@@ -85,6 +86,9 @@ struct Scenario {
   phi::EditorConfig saved{};
   std::vector<phi::LogLevel> changed_levels;
   unsigned polls = 0;
+  unsigned input_polls = 0;
+  std::vector<unsigned> ui_polls;
+  std::vector<unsigned> menu_captures;
   std::vector<phi::TreasureState> treasure_states = {phi::TreasureState::active};
   bool overlay_started = false;
   bool observer_started = false;
@@ -185,6 +189,7 @@ UiRootLocation resolve_ui_root() {
 
 UiPollResult poll_ui(MinimapObserver& minimap, MenuObserver& menu) {
   step("ui_poll");
+  scenario.ui_polls.push_back(scenario.polls);
   const auto map = minimap.poll();
   return {map, menu.poll(), map.walks};
 }
@@ -212,13 +217,13 @@ bool MenuObserver::start(const UiRootLocation& location) {
 }
 
 bool MenuObserver::capture_pending() const noexcept {
-  return false;
+  return std::ranges::contains(scenario.menu_captures, scenario.polls);
 }
 
 MenuPoll MenuObserver::poll() {
   step("menu_poll");
   impl_->changes.publish({MenuState::unknown, scenario.menu_state});
-  return {};
+  return {.captured = capture_pending()};
 }
 
 ObserverStopResult MenuObserver::stop() noexcept {
@@ -438,12 +443,14 @@ Config read_config(const std::wstring& path) {
 
 HotkeyActions poll_hotkeys(HotkeyBinding, HotkeyBinding, bool editor_available, bool editor_open) {
   step("hotkeys");
+  const auto turn = ++scenario.input_polls;
 
   return {
-    std::ranges::find(scenario.toggle_polls, scenario.polls) != scenario.toggle_polls.end(),
-    scenario.polls >= scenario.treasure_states.size(),
-    editor_available && std::ranges::contains(scenario.editor_polls, scenario.polls),
-    editor_open && scenario.polls == scenario.cancel_poll
+    std::ranges::contains(scenario.toggle_polls, turn),
+    turn >= scenario.treasure_states.size(),
+    editor_available && std::ranges::contains(scenario.editor_polls, turn),
+    editor_open && turn == scenario.cancel_poll,
+    scenario.foreground
   };
 }
 
@@ -600,6 +607,51 @@ OverlayStopResult stop_overlay() noexcept {
 
 int main() {
   using phi::AppExitDisposition;
+  {
+    using namespace std::chrono_literals;
+    using Request = phi::UiSchedule::Request;
+    phi::UiSchedule schedule;
+    phi::UiDemand demand{phi::TreasureState::inactive, true, false, true};
+    const phi::UiSchedule::Clock::time_point start{};
+    const auto at = [&](auto offset, bool capture = false, bool revealing = false) {
+      return schedule.request(start + offset, demand, capture, revealing);
+    };
+
+    // 200 input opportunities per second, including a 500 ms hold, need only 20 walks.
+    unsigned walks = 0;
+    for (auto elapsed = 0ms; elapsed < 1s; elapsed += 5ms) {
+      const auto request = at(elapsed);
+      CHECK(request == (elapsed % 50ms == 0ms ? Request::periodic : Request::skip));
+      walks += request != Request::skip;
+    }
+    CHECK(walks == 20);
+    CHECK(at(2s) == Request::periodic);
+    CHECK(at(2049ms) == Request::skip);
+    CHECK(at(2050ms) == Request::periodic);
+
+    CHECK(at(2051ms, true) == Request::urgent);
+    schedule.follow_up();
+    CHECK(at(2052ms) == Request::urgent);
+    CHECK(at(2053ms) == Request::skip);
+    demand.treasure = phi::TreasureState::active;
+    CHECK(at(2054ms) == Request::urgent);
+    demand.enabled = false;
+    CHECK(at(2055ms) == Request::urgent);
+    demand.enabled = true;
+    CHECK(at(2056ms) == Request::urgent);
+    demand.preview = true;
+    CHECK(at(2057ms) == Request::urgent);
+    demand.preview = false;
+    CHECK(at(2058ms) == Request::urgent);
+    demand.foreground = false;
+    CHECK(at(2059ms) == Request::urgent);
+    demand.foreground = true;
+    CHECK(at(2060ms) == Request::urgent);
+    CHECK(at(2061ms, false, true) == Request::urgent);
+    CHECK(at(2110ms) == Request::skip);
+    CHECK(at(2111ms) == Request::periodic);
+  }
+
   wchar_t module_path[MAX_PATH]{};
   CHECK(GetModuleFileNameW(nullptr, module_path, MAX_PATH) > 0);
 
@@ -715,8 +767,8 @@ int main() {
   CHECK(before("minimap_start", "menu_start") && scenario.shared_ui_location);
   CHECK(before("poll", "minimap_poll"));
   CHECK(before("minimap_poll", "menu_poll"));
-  CHECK(before("menu_poll", "audio_volume_poll"));
-  CHECK(before("audio_volume_poll", "hotkeys"));
+  CHECK(before("audio_volume_poll", "minimap_poll"));
+  CHECK(before("hotkeys", "poll"));
   CHECK(before("hotkeys_stop", "observer_stop"));
   CHECK(before("range_stop", "observer_stop"));
   CHECK(before("menu_stop", "overlay_stop"));
@@ -742,20 +794,67 @@ int main() {
     CHECK(std::ranges::count(scenario.messages, after_hooks) == (show_icon ? 1 : 0));
   }
 
-  // A missed close in a trial must not delay the real HUD, suppress a sound
-  // or make a second pass over either observer.
+  // A new detection must recheck the minimap before allowing either HUD or sound.
+  scenario = {};
+  scenario.treasure_states = {
+    phi::TreasureState::inactive,
+    phi::TreasureState::active,
+    phi::TreasureState::active,
+    phi::TreasureState::active
+  };
+  scenario.edit_settings = [](phi::LiveSettings&, unsigned turn) {
+    scenario.minimap_state = turn == 2 ? phi::MinimapState::hidden : phi::MinimapState::visible;
+  };
+  scenario.menu_captures = {3};
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(scenario.ui_polls == std::vector<unsigned>({1, 2, 3, 4}));
+  CHECK(scenario.hud_publications == HudPublications({{0, false}, {3, true}}));
+  CHECK(!has("sound_play"));
+
+  // Never publish a newly ready HUD against stale visibility, even without a hook.
+  scenario = {};
+  scenario.treasure_states.assign(3, phi::TreasureState::active);
+  scenario.edit_settings = [](phi::LiveSettings& settings, unsigned turn) {
+    settings.show_delay_ms = turn == 1 ? 60000 : 0;
+    if (turn == 2) {
+      scenario.minimap_state = phi::MinimapState::unknown;
+    }
+  };
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(std::ranges::contains(scenario.ui_polls, 2u));
+  CHECK(scenario.hud_publications == HudPublications({{0, false}}));
+
+  // Recheck on focus return before the first eligible notification.
+  scenario = {};
+  scenario.foreground = false;
+  scenario.treasure_states.assign(3, phi::TreasureState::active);
+  scenario.edit_settings = [](phi::LiveSettings&, unsigned turn) {
+    if (turn == 1) {
+      scenario.foreground = true;
+    } else {
+      scenario.menu_state = phi::MenuState::open;
+    }
+  };
+  CHECK(run() == AppExitDisposition::unload_allowed);
+  CHECK(std::ranges::contains(scenario.ui_polls, 2u));
+  CHECK(!has("sound_play"));
+
+  // A capture on turn two requests a follow-up for a close with no second hook.
   for (const auto level : {phi::LogLevel::info, phi::LogLevel::debug}) {
     scenario = {};
     scenario.log_level = level;
+    scenario.menu_captures = {2};
     scenario.treasure_states.assign(4, phi::TreasureState::active);
     scenario.edit_settings = [](phi::LiveSettings&, unsigned turn) {
       scenario.menu_state = turn < 3 ? phi::MenuState::open : phi::MenuState::closed;
       scenario.minimap_state = turn < 3 ? phi::MinimapState::hidden : phi::MinimapState::visible;
     };
     CHECK(run() == AppExitDisposition::unload_allowed);
-    CHECK(std::ranges::count(scenario.calls, "ui_poll") == 4);
-    CHECK(std::ranges::count(scenario.calls, "menu_poll") == 4);
-    CHECK(std::ranges::count(scenario.calls, "minimap_poll") == 4);
+    CHECK(scenario.input_polls == 4);
+    CHECK(scenario.ui_polls.size() >= 3 && scenario.ui_polls.size() <= 4);
+    CHECK(scenario.ui_polls[0] == 1 && scenario.ui_polls[1] == 2 && scenario.ui_polls[2] == 3);
+    CHECK(std::ranges::count(scenario.calls, "menu_poll") == scenario.ui_polls.size());
+    CHECK(std::ranges::count(scenario.calls, "minimap_poll") == scenario.ui_polls.size());
     CHECK(scenario.hud_publications == HudPublications({{0, false}, {3, true}}));
     CHECK(scenario.sound_play_polls == std::vector<unsigned>{3});
   }
