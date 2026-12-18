@@ -1,0 +1,186 @@
+#include "preview/panel.hpp"
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi_Include_Windows.h>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+
+#define CHECK(c)                                                                                   \
+  do {                                                                                             \
+    if (!(c)) {                                                                                    \
+      std::fprintf(stderr, "Line %d failed: %s\n", __LINE__, #c);                                  \
+      return __LINE__;                                                                             \
+    }                                                                                              \
+  } while (false)
+
+namespace {
+namespace fs = std::filesystem;
+using namespace Rml;
+
+struct Headless final : RenderInterface {
+  CompiledGeometryHandle CompileGeometry(Span<const Vertex>, Span<const int>) override {
+    return 1;
+  }
+  void RenderGeometry(CompiledGeometryHandle, Vector2f, TextureHandle) override {}
+  void ReleaseGeometry(CompiledGeometryHandle) override {}
+  TextureHandle LoadTexture(Vector2i& size, const String&) override {
+    size = {56, 56};
+    return 1;
+  }
+  TextureHandle GenerateTexture(Span<const Rml::byte>, Vector2i) override {
+    return 1;
+  }
+  void ReleaseTexture(TextureHandle) override {}
+  CompiledShaderHandle CompileShader(const String&, const Dictionary&) override {
+    return 1;
+  }
+  void ReleaseShader(CompiledShaderHandle) override {}
+  void EnableScissorRegion(bool) override {}
+  void SetScissorRegion(Rectanglei) override {}
+};
+
+struct Clock final : SystemInterface {
+  double now = 0;
+  double GetElapsedTime() override {
+    return now;
+  }
+  bool LogMessage(Log::Type, const String& message) override {
+    std::fprintf(stderr, "%s\n", message.c_str());
+    return true;
+  }
+};
+
+int test(Clock& clock) {
+  wchar_t dir[MAX_PATH]{};
+  GetWindowsDirectoryW(dir, MAX_PATH);
+  CHECK(
+    LoadFontFace((fs::path(dir) / "Fonts/seguisb.ttf").string(), "Hud", Style::FontStyle::Normal)
+  );
+  auto* ui = CreateContext("test", {1600, 960});
+  CHECK(ui);
+  phi::preview::Panel panel(*ui);
+  CHECK(panel.reload());
+  const auto frame = [&](double dt = .016) {
+    clock.now += dt;
+    panel.tick();
+    ui->Update();
+    ui->Render();
+  };
+  auto get = [&](const char* id) { return ui->GetDocument(0)->GetElementById(id); };
+  auto input = [&](const char* id) { return static_cast<ElementFormControlInput*>(get(id)); };
+  auto move = [&](const char* id) {
+    auto* button = get(id);
+    int x = int(button->GetAbsoluteLeft() + button->GetOffsetWidth() / 2);
+    int y = int(button->GetAbsoluteTop() + button->GetOffsetHeight() / 2);
+    ui->ProcessMouseMove(x, y, 0);
+    return Vector2i{x, y};
+  };
+  auto click = [&](const char* id) {
+    move(id);
+    ui->ProcessMouseButtonDown(0, 0);
+    ui->ProcessMouseButtonUp(0, 0);
+    frame();
+  };
+  auto drag = [&](const char* id) {
+    auto pos = move(id);
+    ui->ProcessMouseButtonDown(0, 0);
+    ui->ProcessMouseMove(pos.x - 10, pos.y + 4, 0);
+    frame();
+    ui->ProcessMouseMove(pos.x - 60, pos.y + 15, 0);
+    ui->ProcessMouseButtonUp(0, 0);
+    frame();
+  };
+  frame();
+  drag("marker");
+  CHECK(input("x")->GetValue() == "290");
+  CHECK(input("y")->GetValue() == "-295");
+  click("volume-bar");
+  CHECK(input("volume")->GetValue() == "50");
+  click("reset");
+  CHECK(input("volume")->GetValue() == "100");
+  click("x-plus");
+  CHECK(input("x")->GetValue() == "351");
+  click("apply");
+  click("x-minus");
+  click("cancel");
+  CHECK(get("panel")->IsClassSet("hidden"));
+  click("reopen");
+  CHECK(!get("panel")->IsClassSet("hidden"));
+  CHECK(input("x")->GetValue() == "351");
+  click("toggle");
+  CHECK(get("marker")->IsClassSet("hidden"));
+  click("toggle");
+  click("diagnostics");
+  CHECK(get("details")->IsClassSet("open"));
+  for (int i = 0; i < 60; ++i) {
+    frame();
+  }
+  CHECK(get("scroll")->GetScrollTop() > 50);
+  click("detailed");
+  CHECK(get("mode")->GetInnerRML() == "Detailed");
+  ui->SetDimensions({1280, 720});
+  frame();
+  get("scroll")->SetScrollTop(120);
+  input("volume")->Focus();
+  input("volume")->SetValue("73");
+  input("volume")->SetSelectionRange(0, 1);
+  frame();
+  const auto scroll = get("scroll")->GetScrollTop();
+  std::ofstream("preview/theme.rcss", std::ios::app) << "\n#panel { width: 424dp; }\n";
+  frame(.2);
+  frame(.2);
+  CHECK(get("panel")->GetOffsetWidth() == 424);
+  CHECK(get("scroll")->GetScrollTop() == scroll);
+  CHECK(get("details")->IsClassSet("open"));
+  CHECK(get("mode")->GetInnerRML() == "Detailed");
+  CHECK(ui->GetFocusElement() == get("volume"));
+  CHECK(input("volume")->GetValue() == "73");
+  int first = 0, last = 0;
+  String selected;
+  input("volume")->GetSelection(&first, &last, &selected);
+  CHECK(selected == "7");
+  ui->ProcessKeyDown(Input::KI_RETURN, 0);
+  ui->ProcessKeyUp(Input::KI_RETURN, 0);
+  frame();
+  CHECK(input("volume-bar")->GetAttribute("value", 0) == 73);
+  std::ifstream file("preview/editor.rml");
+  String markup(std::istreambuf_iterator<char>(file), {});
+  file.close();
+  markup.insert(markup.find("</body>"), "<div id=\"added\"/>");
+  std::ofstream("preview/editor.rml") << markup;
+  frame(.2);
+  frame(.2);
+  CHECK(get("added"));
+  CHECK(input("volume")->GetValue() == "73");
+  std::ofstream("preview/editor.rml") << "<rml><head/><body/></rml>";
+  frame(.2);
+  frame(.2);
+  CHECK(input("x")->GetValue() == "351");
+  CHECK(get("added"));
+  float left = get("panel")->GetAbsoluteLeft();
+  float top = get("panel")->GetAbsoluteTop();
+  drag("header");
+  CHECK(get("panel")->GetAbsoluteLeft() == left - 60);
+  CHECK(std::abs(get("panel")->GetAbsoluteTop() - top - 15) < 1);
+  return 0;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+  CHECK(argc == 2);
+  for (auto file : {"theme.rcss", "editor.rml"}) {
+    fs::copy_file(
+      fs::path(argv[1]) / file,
+      fs::path("preview") / file,
+      fs::copy_options::overwrite_existing
+    );
+  }
+  Headless render;
+  Clock clock;
+  Rml::SetRenderInterface(&render);
+  Rml::SetSystemInterface(&clock);
+  CHECK(Rml::Initialise());
+  const int result = test(clock);
+  Rml::Shutdown();
+  return result;
+}

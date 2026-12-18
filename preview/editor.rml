@@ -1,0 +1,66 @@
+<rml>
+<head>
+  <title>Pirate Hat HUD</title>
+  <link type="text/rcss" href="theme.rcss"/>
+</head>
+<body>
+  <img id="scene"/>
+  <div id="marker"><img src="../build/preview/icon.tga"/></div>
+  <div id="tools">
+    <div id="live"><div id="lamp"/><span id="status">Live</span></div>
+    <button id="day">Daylight</button>
+    <button id="cavern">Cavern</button>
+    <button id="studio">Studio</button>
+    <button id="reopen">Open editor</button>
+  </div>
+  <div id="panel">
+    <div id="frame">
+      <div id="header">
+        <div id="crest"><div id="chest"><div id="lid"/><div id="lock"/></div></div>
+        <span>Pirate Hat HUD</span>
+        <button id="close">×</button>
+      </div>
+      <div class="rule"><div class="gem"/></div>
+      <div id="scroll">
+        <div class="heading"><div class="diamond"/><span>Indicator</span><span class="hint">Drag the icon to move</span></div>
+        <div class="row" id="position">
+          <span>X</span><div class="step"><button id="x-minus">−</button><input id="x" type="text" maxlength="6"/><button id="x-plus">+</button></div>
+          <span>Y</span><div class="step"><button id="y-minus">−</button><input id="y" type="text" maxlength="6"/><button id="y-plus">+</button></div>
+        </div>
+        <div class="setting">
+          <div class="row"><span>Scale</span><div class="value"><input id="scale" type="text" maxlength="7"/><span>%</span></div></div>
+          <input id="scale-bar" type="range" min="25" max="400" step="1"/>
+        </div>
+        <div class="setting">
+          <div class="row"><span>Return delay</span><div class="value"><input id="delay" type="text" maxlength="7"/><span>ms</span></div></div>
+          <input id="delay-bar" type="range" min="0" max="60000" step="100"/>
+        </div>
+        <div class="row"><span>Preview</span><button id="toggle"><div id="thumb"/></button></div>
+        <div class="heading divided"><div class="diamond"/><span>Sound</span></div>
+        <div class="setting">
+          <div class="row"><span>Volume</span><div class="value"><input id="volume" type="text" maxlength="7"/><span>%</span></div></div>
+          <input id="volume-bar" type="range" min="0" max="100" step="1"/>
+        </div>
+        <div class="setting">
+          <div class="row"><span>Cooldown</span><div class="value"><input id="cooldown" type="text" maxlength="7"/><span>ms</span></div></div>
+          <input id="cooldown-bar" type="range" min="0" max="60000" step="100"/>
+        </div>
+        <button id="test">Test sound</button>
+        <div class="heading divided"><div class="diamond"/><span>Radius</span></div>
+        <div class="setting">
+          <div class="row"><span>Detection range</span><div class="value"><input id="radius" type="text" maxlength="7"/><span>m</span></div></div>
+          <input id="radius-bar" type="range" min="1" max="1000" step="1"/>
+        </div>
+        <div class="hint">Applied independently of the HUD</div>
+        <button id="diagnostics"><div id="arrow"/><span>Diagnostics</span><span id="mode">Normal</span></button>
+        <div id="details">
+          <div class="buttons"><button id="off">Off</button><button id="normal">Normal</button><button id="detailed">Detailed</button></div>
+          <div class="buttons"><button id="copy">Copy log</button><button id="folder">Open folder</button></div>
+        </div>
+      </div>
+      <div id="footer" class="buttons"><button id="reset">Reset</button><button id="cancel">Cancel</button><button id="apply">Apply</button></div>
+    </div>
+  </div>
+  <div id="toast"/>
+</body>
+</rml>

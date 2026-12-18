@@ -17,7 +17,12 @@ only explicitly documented interfaces are intended for library consumers.
 | `render` | Its own headers, including `HudState`, `core` | Windows, DX12/DXGI, D3DCompiler, WIC, ImGui, SafetyHook for graphics hooks |
 | `overlay` facade | Its own header, `render`, `core` | Standard library |
 | `platform` | Its own headers, `core` | Standard library, Windows |
-| `app` and DLL entry | All modules for composition | Windows, standard library |
+| `app` and DLL entry | All production modules for composition | Windows, standard library |
+| `preview` (standalone) | Its own headers, `render/icon_rect.hpp`, `platform/wave_pcm.hpp` | RmlUi, FreeType, Win32, DX11 |
+
+The optional [RmlUi preview](../preview/README.md) has its own CMake project.
+Production modules cannot include preview headers or RmlUi. The preview shares
+only icon geometry and PCM utilities. It has no access to game observers, hooks or INI.
 
 `game/observer_state.hpp` contains the shared state/event values and observer stop
 result, independent of observer objects, Windows and SafetyHook. Features consume
