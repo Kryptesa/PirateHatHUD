@@ -57,6 +57,10 @@ div, button { display: block; box-sizing: border-box; }
   flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto;
   margin-right: 6dp; padding: 0 16dp 0 var(--gutter);
 }
+/* Let the collapsed row reach the footer at any DPI without shrinking the settings. */
+.classic #scroll { display: flex; flex-direction: column; }
+.classic #scroll > div, .classic #diagnostics { flex-shrink: 0; }
+.classic #diagnostics:not(.open) { flex-grow: 1; }
 scrollbarvertical { width: 6dp; margin-left: -6dp; background-color: var(--field); }
 scrollbarvertical sliderbar { width: 5dp; min-height: 26dp; background-color: var(--line); }
 scrollbarvertical sliderbar:hover, scrollbarvertical sliderbar:active { background-color: var(--gold); }
@@ -107,19 +111,53 @@ button.selected:hover, #apply:hover { background-color: var(--bright); }
 .step button { width: 30dp; height: 100%; line-height: 30dp; border-width: 0; font-size: 18dp; }
 #x-minus, #y-minus { border-right: 1px var(--line); }
 #x-plus, #y-plus { border-left: 1px var(--line); }
-#toggle { width: 46dp; height: 24dp; border-radius: 12dp; }
-#thumb {
-  width: 16dp; height: 16dp; margin: 3dp 0 0 3dp;
-  border-radius: 8dp; background-color: var(--dim);
-  transition: transform 0.15s cubic-out, background-color 0.15s;
+#toggle {
+  --rim: var(--line); --fill: var(--field); --hover-fill: var(--hover); --knob: var(--dim);
+  display: flex; position: relative; width: 46dp; height: 24dp;
 }
-#toggle.selected #thumb { transform: translateX(22dp); background-color: var(--field); }
+#toggle.selected {
+  --rim: var(--gold); --fill: var(--gold); --hover-fill: var(--bright); --knob: var(--field);
+}
+/* Use the same stroke profile on the arc and its tangent. Fade past the radius
+   so partially covered pixels on the outer curve survive at 100% scale. */
+body:not(.relay) #panel #toggle { background-color: transparent; border-width: 0; border-radius: 0; }
+/* RmlUi interpolates separate decorator rules, but a variable-only change snaps. */
+#toggle .cap, #toggle .rail { transition: decorator 0.2s quadratic-in-out; }
+#toggle .cap {
+  width: 12dp; height: 100%;
+  decorator: radial-gradient(circle 12dp at right center,
+    var(--fill) 82%, var(--rim) 94%, transparent 107%);
+}
+#toggle .right { transform: scaleX(-1); }
+#toggle .rail {
+  flex: 1; height: 100%;
+  decorator: linear-gradient(to bottom,
+    transparent -3.5%, var(--rim) 3%, var(--fill) 9%,
+    var(--fill) 91%, var(--rim) 97%, transparent 103.5%);
+}
+#toggle:hover .cap, #toggle:focus-visible .cap {
+  decorator: radial-gradient(circle 12dp at right center,
+    var(--hover-fill) 82%, var(--bright) 94%, transparent 107%);
+}
+#toggle:hover .rail, #toggle:focus-visible .rail {
+  decorator: linear-gradient(to bottom,
+    transparent -3.5%, var(--bright) 3%, var(--hover-fill) 9%,
+    var(--hover-fill) 91%, var(--bright) 97%, transparent 103.5%);
+}
+#thumb {
+  position: absolute; left: 4dp; top: 4dp; width: 16dp; height: 16dp;
+  decorator: radial-gradient(circle closest-side, var(--knob) 83%, transparent 103%);
+  transition: transform 0.15s cubic-out;
+}
+#toggle.selected #thumb { transform: translateX(22dp); }
 #test { width: 100%; }
 #diagnostics {
   width: 100%; border-width: 1px 0 0 0; height: 51dp;
   background-color: transparent; line-height: 24dp; text-align: left;
 }
-#diagnostics:hover, #diagnostics:focus-visible { background-color: var(--hover); color: var(--bright); }
+#diagnostics:hover, #diagnostics:focus-visible {
+  background-color: var(--hover); color: var(--bright); border-color: var(--line);
+}
 #arrow {
   width: 10dp; height: 10dp; margin: 0 13dp 0 2dp;
   border-top: 2dp var(--gold); border-right: 2dp var(--gold);

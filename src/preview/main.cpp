@@ -16,10 +16,7 @@ public:
 };
 
 int run(Rml::Vector2i size) {
-  wchar_t dir[MAX_PATH]{};
-  GetWindowsDirectoryW(dir, MAX_PATH);
-  const auto font = std::filesystem::path(dir) / "Fonts";
-  if (!Rml::LoadFontFace((font / "seguisb.ttf").string(), "Hud", Rml::Style::FontStyle::Normal)) {
+  if (!phi::preview::load_fonts()) {
     return 1;
   }
   auto* context = Rml::CreateContext("preview", size);

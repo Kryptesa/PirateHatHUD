@@ -35,6 +35,10 @@ struct Headless final : RenderInterface {
     return 1;
   }
   void ReleaseShader(CompiledShaderHandle) override {}
+  CompiledFilterHandle CompileFilter(const String&, const Dictionary&) override {
+    return 1;
+  }
+  void ReleaseFilter(CompiledFilterHandle) override {}
   void EnableScissorRegion(bool) override {}
   void SetScissorRegion(Rectanglei) override {}
 };
@@ -51,11 +55,7 @@ struct Clock final : SystemInterface {
 };
 
 int test(Clock& clock) {
-  wchar_t dir[MAX_PATH]{};
-  GetWindowsDirectoryW(dir, MAX_PATH);
-  CHECK(
-    LoadFontFace((fs::path(dir) / "Fonts/seguisb.ttf").string(), "Hud", Style::FontStyle::Normal)
-  );
+  CHECK(phi::preview::load_fonts());
   auto* ui = CreateContext("test", {1600, 960});
   CHECK(ui);
   phi::preview::Panel panel(*ui);
@@ -91,6 +91,12 @@ int test(Clock& clock) {
     frame();
   };
   frame();
+  CHECK(get("gilded")->IsClassSet("selected"));
+  CHECK(get("glass")->IsClassSet("selected"));
+  CHECK(!get("compact")->IsClassSet("selected"));
+  CHECK(!get("classic")->IsClassSet("selected"));
+  CHECK(ui->GetDocument(0)->IsClassSet("gilded"));
+  CHECK(ui->GetDocument(0)->IsClassSet("glass"));
   drag("marker");
   CHECK(input("x")->GetValue() == "290");
   CHECK(input("y")->GetValue() == "-295");
@@ -110,6 +116,105 @@ int test(Clock& clock) {
   click("toggle");
   CHECK(get("marker")->IsClassSet("hidden"));
   click("toggle");
+  const auto baseline = get("panel")->GetOffsetHeight();
+  auto footer_gap = [&]() {
+    auto* row = get("diagnostics");
+    return get("footer")->GetAbsoluteTop() - row->GetAbsoluteTop() - row->GetOffsetHeight();
+  };
+  auto equal_actions = [&]() {
+    // Transparent borders can shrink the visible hover fill inside an equal layout box.
+    auto* apply = get("apply");
+    for (auto id : {"reset", "cancel"}) {
+      auto* action = get(id);
+      if (
+        action->GetClientHeight() != apply->GetClientHeight() ||
+        action->GetClientWidth() != apply->GetClientWidth() ||
+        action->GetAbsoluteTop() != apply->GetAbsoluteTop()
+      ) {
+        return false;
+      }
+    }
+    return std::round(apply->GetClientWidth()) == apply->GetClientWidth();
+  };
+  CHECK(equal_actions());
+  CHECK(std::abs(footer_gap()) < 1.f);
+  ui->SetDimensions({2400, 1440});
+  ui->SetDensityIndependentPixelRatio(1.5f);
+  frame();
+  CHECK(equal_actions());
+  CHECK(std::abs(footer_gap()) < 1.f);
+  click("compact");
+  CHECK(equal_actions());
+  CHECK(std::abs(footer_gap()) < 1.f);
+  ui->SetDensityIndependentPixelRatio(1.f);
+  ui->SetDimensions({1280, 720});
+  frame();
+  CHECK(!get("classic")->IsClassSet("selected"));
+  CHECK(get("panel")->GetOffsetHeight() < baseline);
+  CHECK(equal_actions());
+  CHECK(get("scroll")->GetScrollHeight() <= get("scroll")->GetClientHeight());
+  CHECK(std::abs(footer_gap()) < 1.f);
+  CHECK(panel.reload());
+  frame();
+  for (auto id : {"gilded", "glass", "compact"}) {
+    CHECK(get(id)->IsClassSet("selected"));
+  }
+  click("glass");
+  CHECK(!get("glass")->IsClassSet("selected"));
+  CHECK(get("gilded")->IsClassSet("selected"));
+  CHECK(get("compact")->IsClassSet("selected"));
+  ui->SetDimensions({1600, 960});
+  frame();
+  drag("header");
+  click("compact");
+  frame();
+  CHECK(get("panel")->GetAbsoluteTop() + get("panel")->GetOffsetHeight() <= 960);
+  click("classic");
+  CHECK(get("classic")->IsClassSet("selected"));
+  CHECK(!get("gilded")->IsClassSet("selected"));
+  CHECK(!get("glass")->IsClassSet("selected"));
+  CHECK(!get("compact")->IsClassSet("selected"));
+  CHECK(get("panel")->GetOffsetHeight() == baseline);
+  click("compact");
+  click("atlas");
+  frame(.4);
+  CHECK(!get("compact")->IsClassSet("selected"));
+  CHECK(get("rose")->IsVisible());
+  CHECK(input("x")->GetValue() == "351");
+  click("lagoon");
+  frame(.4);
+  CHECK(get("radar")->IsVisible());
+  CHECK(!get("sound-group")->IsVisible());
+  auto tab_top = get("sound-tab")->GetAbsoluteTop();
+  click("sound-tab");
+  frame(.4);
+  CHECK(get("sound-group")->IsVisible());
+  CHECK(!get("indicator-group")->IsVisible());
+  CHECK(get("sound-tab")->GetAbsoluteTop() == tab_top);
+  click("radius-tab");
+  frame(.4);
+  click("radius-bar");
+  CHECK(get("distance")->GetInnerRML() == input("radius")->GetValue() + " m");
+  CHECK(input("radius")->GetValue() != "15");
+  std::ofstream("preview/looks.rcss", std::ios::app) << "\n.lagoon #panel { width: 430dp; }\n";
+  frame(.2);
+  frame(.2);
+  frame(.4);
+  CHECK(get("panel")->GetOffsetWidth() == 430);
+  CHECK(get("radius-tab")->IsClassSet("selected"));
+  CHECK(get("radius-group")->IsVisible());
+  click("relay");
+  frame(.4);
+  CHECK(get("indicator-group")->GetAbsoluteLeft() < get("sound-group")->GetAbsoluteLeft());
+  ui->SetDimensions({960, 720});
+  frame();
+  CHECK(get("indicator-group")->GetAbsoluteTop() < get("sound-group")->GetAbsoluteTop());
+  CHECK(get("scroll")->GetScrollHeight() > get("scroll")->GetClientHeight());
+  ui->SetDimensions({1600, 960});
+  frame();
+  click("classic");
+  frame(.4);
+  CHECK(input("x")->GetValue() == "351");
   click("diagnostics");
   CHECK(get("details")->IsClassSet("open"));
   for (int i = 0; i < 60; ++i) {
@@ -168,7 +273,7 @@ int test(Clock& clock) {
 
 int main(int argc, char** argv) {
   CHECK(argc == 2);
-  for (auto file : {"theme.rcss", "editor.rml"}) {
+  for (auto file : {"theme.rcss", "looks.rcss", "editor.rml"}) {
     fs::copy_file(
       fs::path(argv[1]) / file,
       fs::path("preview") / file,

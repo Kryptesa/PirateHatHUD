@@ -11,6 +11,7 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 namespace phi::preview {
 namespace {
@@ -20,6 +21,9 @@ namespace fs = std::filesystem;
 constexpr std::array fields = {"x", "y", "scale", "delay", "volume", "cooldown", "radius"};
 constexpr std::array modes = {"Off", "Normal", "Detailed"};
 constexpr std::array scenes = {"day", "cavern", "studio"};
+constexpr std::array looks = {"classic", "atlas", "lagoon", "relay"};
+constexpr std::array accents = {"gilded", "glass", "compact"};
+constexpr std::array tabs = {"indicator-tab", "sound-tab", "radius-tab"};
 constexpr char log_file[] = "build/preview/preview.log";
 
 std::string texture(const std::string& id) {
@@ -30,7 +34,8 @@ auto stamps() {
   std::error_code ec;
   return std::array{
     fs::last_write_time("preview/editor.rml", ec),
-    fs::last_write_time("preview/theme.rcss", ec)
+    fs::last_write_time("preview/theme.rcss", ec),
+    fs::last_write_time("preview/looks.rcss", ec),
   };
 }
 
@@ -47,23 +52,27 @@ bool valid(Rml::ElementDocument* doc) {
   if (!doc || !doc->GetStyleSheet()) {
     return false;
   }
-  for (auto id :
-    {"scene",
-      "marker",
-      "panel",
-      "scroll",
-      "details",
-      "diagnostics",
-      "mode",
-      "toast",
-      "reopen",
-      "toggle",
-      "day",
-      "cavern",
-      "studio",
-      "off",
-      "normal",
-      "detailed"}) {
+  for (auto id : {
+         "scene",
+         "marker",
+         "panel",
+         "scroll",
+         "details",
+         "diagnostics",
+         "mode",
+         "toast",
+         "reopen",
+         "toggle",
+         "day",
+         "cavern",
+         "studio",
+         "off",
+         "normal",
+         "detailed",
+         "distance",
+         "tabs",
+         "looks",
+       }) {
     if (!doc->GetElementById(id)) {
       return false;
     }
@@ -80,6 +89,26 @@ bool valid(Rml::ElementDocument* doc) {
   return true;
 }
 } // namespace
+
+bool load_fonts() {
+  wchar_t dir[MAX_PATH]{};
+  GetWindowsDirectoryW(dir, MAX_PATH);
+  const auto font = fs::path(dir) / "Fonts";
+  for (const auto& [file, name] : {
+         std::pair{"georgia.ttf", "Georgia"},
+         std::pair{"consola.ttf", "Mono"},
+         std::pair{"seguibl.ttf", "Heavy"},
+         std::pair{"seguisb.ttf", "Hud"},
+       }) {
+    if (
+      !Rml::LoadFontFace((font / file).string(), name, Rml::Style::FontStyle::Normal) &&
+      !Rml::LoadFontFace((font / "segoeui.ttf").string(), name, Rml::Style::FontStyle::Normal)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 Panel::Panel(Rml::Context& context)
   : context_(context) {
@@ -116,7 +145,7 @@ bool Panel::reload() {
       candidate->Close();
     }
     if (document_) {
-      notify("Reload failed. Check editor.rml and theme.rcss");
+      notify("Reload failed. Check the markup and styles.");
     } else {
       std::ofstream(log_file, std::ios::app) << "Missing editor elements or panel stylesheet.\n";
     }
@@ -152,6 +181,7 @@ bool Panel::reload() {
     document_->AddEventListener(event, this, true);
   }
   document_->Show();
+  style();
   scene(scene_);
   sync();
   context_.Update();
@@ -187,7 +217,12 @@ void Panel::tick() {
     get("toast")->SetClass("hidden", true);
     hide_toast_ = 0;
   }
-  if (dimensions_ != context_.GetDimensions()) {
+  if (resize_pending_ || dimensions_ != context_.GetDimensions()) {
+    resize_pending_ = false;
+    if (position_) {
+      // Re-clamp a dragged panel using its new height after a density or tab change.
+      context_.Update();
+    }
     layout();
   }
   if (scroll_) {
@@ -277,6 +312,7 @@ void Panel::sync() {
   get("details")->SetClass("open", diagnostics_);
   get("diagnostics")->SetClass("open", diagnostics_);
   get("mode")->SetInnerRML(values_.mode);
+  get("distance")->SetInnerRML(std::to_string(values_.numbers[6]) + " m");
   for (auto mode : modes) {
     get(lower(mode))->SetClass("selected", values_.mode == mode);
   }
@@ -306,9 +342,58 @@ void Panel::play() {
   }
 }
 
+void Panel::style() {
+  resize_pending_ = position_.has_value();
+  auto select = [&](const auto& list, const auto& current) {
+    for (auto name : list) {
+      const bool active = current == name;
+      document_->SetClass(name, active);
+      if (auto* button = get(name)) {
+        button->SetClass("selected", active);
+      }
+    }
+  };
+  select(looks, look_);
+  select(tabs, tab_);
+  for (auto name : accents) {
+    bool active = accents_.contains(name);
+    document_->SetClass(name, active);
+    if (auto* button = get(name)) {
+      button->SetClass("selected", active);
+    }
+  }
+  if (auto* original = get("classic")) {
+    original->SetClass("selected", look_ == "classic" && accents_.empty());
+  }
+}
+
 void Panel::click(const std::string& id) {
   auto& n = values_.numbers;
-  if (id == "toggle") {
+  const bool accent = std::ranges::find(accents, id) != accents.end();
+  if (accent || std::ranges::find(looks, id) != looks.end()) {
+    if (accent) {
+      if (!accents_.erase(id)) {
+        accents_.insert(id);
+      }
+    } else {
+      accents_.clear();
+    }
+    if (!accent || look_ != "classic") {
+      position_.reset();
+      for (auto key : {"margin", "top", "bottom", "left", "right"}) {
+        get("panel")->RemoveProperty(key);
+      }
+      get("scroll")->SetScrollTop(0);
+    }
+    look_ = accent ? "classic" : id;
+    open_ = true;
+    style();
+    scroll_ = diagnostics_;
+  } else if (std::ranges::find(tabs, id) != tabs.end()) {
+    tab_ = id;
+    style();
+    get("scroll")->SetScrollTop(0);
+  } else if (id == "toggle") {
     values_.visible = !values_.visible;
   } else if (id == "x-minus" || id == "x-plus" || id == "y-minus" || id == "y-plus") {
     n[id[0] == 'x' ? 0 : 1] += id.ends_with("plus") ? 1 : -1;
@@ -403,6 +488,9 @@ void Panel::ProcessEvent(Rml::Event& event) {
   if (slider && kind == Event::Change) {
     auto value = int(std::round(event.GetParameter("value", 0.f)));
     values_.numbers[index] = value;
+    if (key == "radius") {
+      get("distance")->SetInnerRML(std::to_string(value) + " m");
+    }
     static_cast<Input*>(get(key))->SetValue(std::to_string(value));
     layout();
   } else if (

@@ -2,6 +2,7 @@
 <head>
   <title>Pirate Hat HUD</title>
   <link type="text/rcss" href="theme.rcss"/>
+  <link type="text/rcss" href="looks.rcss"/>
 </head>
 <body>
   <img id="scene"/>
@@ -13,45 +14,88 @@
     <button id="studio">Studio</button>
     <button id="reopen">Open editor</button>
   </div>
+  <div id="looks">
+    <button id="classic">Original</button>
+    <button id="gilded">Gilded</button>
+    <button id="glass">Glass</button>
+    <button id="compact">Compact</button>
+  </div>
+  <div id="alternatives">
+    <button id="atlas">A · Atlas</button>
+    <button id="lagoon">B · Lagoon</button>
+    <button id="relay">C · Relay</button>
+  </div>
   <div id="panel">
+    <div class="corner nw"><div/></div><div class="corner ne"><div/></div>
+    <div class="corner sw"><div/></div><div class="corner se"><div/></div>
     <div id="frame">
       <div id="header">
+        <div id="rose">
+          <div id="ticks"/><div id="star"/><div id="needle"/><div id="pin"/>
+        </div>
+        <div id="radar">
+          <div id="sweep"/><div id="circle"/><div id="echo"/><div id="origin"/>
+        </div>
         <div id="crest"><div id="chest"><div id="lid"/><div id="lock"/></div></div>
-        <span>Pirate Hat HUD</span>
+        <div id="titles">
+          <div id="folio">C A P T A I N ’ S   L O G</div>
+          <div id="call">PH  /  01    +    SYSTEM SETTINGS</div>
+          <div id="title">Pirate Hat HUD</div>
+          <div id="readout"><span id="distance">15 m</span><span> detection range</span></div>
+        </div>
+        <div id="bands"/>
         <button id="close">×</button>
       </div>
-      <div class="rule"><div class="gem"/></div>
+      <div class="rule"><div class="gem"/><div class="ornament"><div/><div/></div></div>
+      <div id="tabs">
+        <button id="indicator-tab">Indicator</button>
+        <button id="sound-tab">Sound</button>
+        <button id="radius-tab">Radius</button>
+      </div>
       <div id="scroll">
-        <div class="heading"><div class="diamond"/><span>Indicator</span><span class="hint">Drag the icon to move</span></div>
-        <div class="row" id="position">
-          <span>X</span><div class="step"><button id="x-minus">−</button><input id="x" type="text" maxlength="6"/><button id="x-plus">+</button></div>
-          <span>Y</span><div class="step"><button id="y-minus">−</button><input id="y" type="text" maxlength="6"/><button id="y-plus">+</button></div>
+        <div id="columns">
+          <div id="indicator-group">
+            <div class="heading"><div class="diamond"/><span class="index">01</span><span>Indicator</span><span class="hint">Drag the icon to move</span></div>
+            <div class="row" id="position">
+              <span>X</span><div class="step"><button id="x-minus">−</button><input id="x" type="text" maxlength="6"/><button id="x-plus">+</button></div>
+              <span>Y</span><div class="step"><button id="y-minus">−</button><input id="y" type="text" maxlength="6"/><button id="y-plus">+</button></div>
+            </div>
+            <div class="setting">
+              <div class="row"><span>Scale</span><div class="value"><input id="scale" type="text" maxlength="7"/><span>%</span></div></div>
+              <input id="scale-bar" type="range" min="25" max="400" step="1"/>
+            </div>
+            <div class="setting">
+              <div class="row"><span>Return delay</span><div class="value"><input id="delay" type="text" maxlength="7"/><span>ms</span></div></div>
+              <input id="delay-bar" type="range" min="0" max="60000" step="100"/>
+            </div>
+            <div class="row">
+              <span>Preview</span>
+              <button id="toggle">
+                <div class="cap"/><div class="rail"/><div class="cap right"/><div id="thumb"/>
+              </button>
+            </div>
+          </div>
+          <div id="sound-group">
+            <div class="heading divided"><div class="diamond"/><span class="index">02</span><span>Sound</span></div>
+            <div class="setting">
+              <div class="row"><span>Volume</span><div class="value"><input id="volume" type="text" maxlength="7"/><span>%</span></div></div>
+              <input id="volume-bar" type="range" min="0" max="100" step="1"/>
+            </div>
+            <div class="setting">
+              <div class="row"><span>Cooldown</span><div class="value"><input id="cooldown" type="text" maxlength="7"/><span>ms</span></div></div>
+              <input id="cooldown-bar" type="range" min="0" max="60000" step="100"/>
+            </div>
+            <button id="test">Test sound</button>
+          </div>
         </div>
-        <div class="setting">
-          <div class="row"><span>Scale</span><div class="value"><input id="scale" type="text" maxlength="7"/><span>%</span></div></div>
-          <input id="scale-bar" type="range" min="25" max="400" step="1"/>
+        <div id="radius-group">
+          <div class="heading divided"><div class="diamond"/><span class="index">03</span><span>Radius</span></div>
+          <div class="setting">
+            <div class="row"><span>Detection range</span><div class="value"><input id="radius" type="text" maxlength="7"/><span>m</span></div></div>
+            <input id="radius-bar" type="range" min="1" max="1000" step="1"/>
+          </div>
+          <div class="hint">Applied independently of the HUD</div>
         </div>
-        <div class="setting">
-          <div class="row"><span>Return delay</span><div class="value"><input id="delay" type="text" maxlength="7"/><span>ms</span></div></div>
-          <input id="delay-bar" type="range" min="0" max="60000" step="100"/>
-        </div>
-        <div class="row"><span>Preview</span><button id="toggle"><div id="thumb"/></button></div>
-        <div class="heading divided"><div class="diamond"/><span>Sound</span></div>
-        <div class="setting">
-          <div class="row"><span>Volume</span><div class="value"><input id="volume" type="text" maxlength="7"/><span>%</span></div></div>
-          <input id="volume-bar" type="range" min="0" max="100" step="1"/>
-        </div>
-        <div class="setting">
-          <div class="row"><span>Cooldown</span><div class="value"><input id="cooldown" type="text" maxlength="7"/><span>ms</span></div></div>
-          <input id="cooldown-bar" type="range" min="0" max="60000" step="100"/>
-        </div>
-        <button id="test">Test sound</button>
-        <div class="heading divided"><div class="diamond"/><span>Radius</span></div>
-        <div class="setting">
-          <div class="row"><span>Detection range</span><div class="value"><input id="radius" type="text" maxlength="7"/><span>m</span></div></div>
-          <input id="radius-bar" type="range" min="1" max="1000" step="1"/>
-        </div>
-        <div class="hint">Applied independently of the HUD</div>
         <button id="diagnostics"><div id="arrow"/><span>Diagnostics</span><span id="mode">Normal</span></button>
         <div id="details">
           <div class="buttons"><button id="off">Off</button><button id="normal">Normal</button><button id="detailed">Detailed</button></div>
