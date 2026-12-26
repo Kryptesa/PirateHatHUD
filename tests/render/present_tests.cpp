@@ -104,6 +104,7 @@ int main() {
   renderer.set_image({1, 1, {255, 255, 255, 255}});
   CHECK(renderer.prepare_shaders());
   CHECK(renderer.initialize(swap.Get(), queue.Get()));
+  CHECK(renderer.handles(swap.Get()));
   // The hidden window intentionally does not qualify for HUD target selection.
   // Real DXGI calls still exercise both hook ABIs, forwarding and callback draining.
   session.hooks_started = start_hooks(renderer, snapshot, capture_log);
@@ -126,7 +127,10 @@ int main() {
   const auto stopped = stop_hooks();
   CHECK(stopped.hooks_disabled && stopped.callbacks_drained);
   CHECK(stopped.module_must_remain_loaded);
+  CHECK(!renderer.handles(swap.Get()));
   CHECK(swap->Present1(0, 0, &parameters) == baseline_full);
   CHECK(present1_entered == 1 && present1_completed == 1);
+  // Retaining the probe device must not pin the game's backbuffers after stop.
+  CHECK(SUCCEEDED(swap->ResizeBuffers(2, 80, 80, DXGI_FORMAT_UNKNOWN, 0)));
   return 0;
 }

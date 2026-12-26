@@ -211,6 +211,10 @@ library API:
   counters, renderer/snapshot references, retained probe device, registry and diagnostics.
   This allocation has no automatic destructor during DLL detach. Probe handoff and stop
   inspect/move the retained reference under the same graphics mutex.
+  `ExecuteCommandLists` shares a short lock with hook activation and deactivation.
+  Each submission increments an atomic counter under this lock, calls the driver
+  outside the lock and decrements the counter on return. This lets independent
+  queues submit work while a paced Present waits inside the driver.
   The startup probe device stays alive until a successful non-test Present on the
   selected game chain with a ready renderer, bridging ReShade add-on lifetime until
   the game owns a working device. It is released outside the graphics mutex. If
@@ -312,6 +316,12 @@ Only explicit stop can destroy the renderer. If the process exits without stoppi
 trivially destructible owner leaves cleanup to the OS to avoid teardown under loader lock.
 These process-lifetime allocations must not acquire automatic destructors that free them
 during DLL detach.
+
+After attempting to disable the other graphics hooks, the owner shares a two-second
+deadline between waiting for active `ExecuteCommandLists` calls and draining callbacks.
+It checks the counter and disables the hook under the same lock, releasing the lock
+between checks so other queues can make progress. A timeout or failed disable retains
+the renderer. The deadline excludes other hook operations and GPU fence waits.
 
 The renderer tracks waiting, ready, resizing, faulted and stopped states. It does not
 reacquire backbuffers inside ResizeBuffers/ResizeBuffers1: a successful resize

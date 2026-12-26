@@ -23,6 +23,8 @@ struct HookContext {
   std::atomic<unsigned> callbacks{0};
   std::atomic<bool> stopping{false};
   std::mutex mutex;
+  std::mutex execute_gate;
+  std::atomic<unsigned> executing{0};
   // Protected by mutex; bridges ReShade add-on lifetime until the game renderer is ready.
   // If startup stops first, the reference deliberately survives through process exit.
   ComPtr<ID3D12Device> probe_device;
@@ -56,6 +58,41 @@ struct CallbackGuard {
     context.callbacks.fetch_sub(1);
   }
 };
+
+// DXGI can call ExecuteCommandLists from inside a paced Present. Holding the
+// inline hook's exclusive lock across that call stalls unrelated queues.
+// Synchronize entry with patch changes and let the driver run concurrently.
+struct ExecuteGuard {
+  ExecuteGuard() {
+    std::lock_guard lock(context.execute_gate);
+    ++context.executing;
+  }
+
+  ~ExecuteGuard() {
+    --context.executing;
+  }
+};
+
+bool enable_execute() {
+  std::lock_guard lock(context.execute_gate);
+  return context.hooks.execute_hook.enable().has_value();
+}
+
+bool disable_execute(ULONGLONG deadline) {
+  for (;;) {
+    {
+      std::lock_guard lock(context.execute_gate);
+      if (!context.executing.load()) {
+        return context.hooks.execute_hook.disable().has_value();
+      }
+    }
+    if (GetTickCount64() >= deadline) {
+      return false;
+    }
+    // A driver call may need another queue to submit before it can return.
+    Sleep(1);
+  }
+}
 
 struct SubmitGuard {
   bool previous{overlay_submit};
@@ -228,7 +265,13 @@ void WINAPI on_execute(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList*
   if (diagnostic) {
     context.diagnostics.progress(diagnostic, "ExecuteCommandLists", CallbackStage::original_begin);
   }
-  context.hooks.execute_hook.call<void>(queue, count, lists);
+
+  {
+    ExecuteGuard executing;
+    // Activated trampolines stay alive even for callbacks arriving after stop.
+    context.hooks.execute_hook.original<decltype(&on_execute)>()(queue, count, lists);
+  }
+
   if (diagnostic) {
     // ExecuteCommandLists has no HRESULT; report completion without inventing one.
     context.diagnostics.progress(diagnostic, "ExecuteCommandLists", CallbackStage::completed);
@@ -560,7 +603,7 @@ bool install_hooks(const DxgiMethods& methods) {
       context.hooks.create_hwnd_hook.enable() &&
       context.hooks.create_core_hook.enable() &&
       context.hooks.create_composition_hook.enable() &&
-      context.hooks.execute_hook.enable() &&
+      enable_execute() &&
       context.hooks.resize_hook.enable() &&
       context.hooks.resize1_hook.enable() &&
       context.hooks.color_hook.enable() &&
@@ -616,7 +659,6 @@ HooksStopResult stop_hooks() noexcept {
          &context.hooks.create_hwnd_hook,
          &context.hooks.create_core_hook,
          &context.hooks.create_composition_hook,
-         &context.hooks.execute_hook,
          &context.hooks.resize_hook,
          &context.hooks.resize1_hook,
          &context.hooks.color_hook,
@@ -632,9 +674,19 @@ HooksStopResult stop_hooks() noexcept {
     }
   }
 
+  // Share one deadline with callback draining so a submission taking more than
+  // one second can still finish in time to release the swapchain buffers.
+  const auto deadline = GetTickCount64() + 2000;
+  try {
+    if (context.hooks.execute_hook && !disable_execute(deadline)) {
+      disabled = false;
+    }
+  } catch (...) {
+    disabled = false;
+  }
+
   context.stop_result.hooks_disabled = disabled;
   context.stop_result.module_must_remain_loaded = context.activation_attempted || !disabled;
-  const auto deadline = GetTickCount64() + 1000;
 
   while (context.callbacks.load() && GetTickCount64() < deadline) {
     Sleep(1);
