@@ -1,3 +1,7 @@
+2.0.1
+Fixed a source of stutter that could occur even at a steady average frame rate.
+Fixed a window resizing issue after stopping the HUD with the unload hotkey (F10 by default) during a slow frame.
+
 2.0.0
 Added an in-game settings editor. Hold F9 for half a second to open it.
 Added drag-and-drop icon positioning and live preview.

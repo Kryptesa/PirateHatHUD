@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 2.0.1 - 2026-12-26
+
+- Fixed a source of uneven frame pacing that could cause stutter even at a
+  steady average frame rate.
+- Fixed a case where stopping the HUD with the unload hotkey (F10 by default)
+  during a slow frame could prevent the game from resizing its window.
+
 ## 2.0.0 - 2026-12-18
 
 - Hold the toggle hotkey for half a second to open the in-game editor. Drag the

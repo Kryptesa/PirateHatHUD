@@ -5,22 +5,23 @@ a chest icon appears on screen and a short sound plays when detection becomes ac
 The icon hides while the minimap is off or a menu is open,
 and returns after a short delay when you get back to the game.
 
-**Current version: 2.0.0** · Windows x64 · DirectX 12
+**Current version: 2.0.1** · Windows x64 · DirectX 12
 
 ## Installation
 
 With [CDUMM](https://github.com/faisalkindi/CrimsonDesert-UltimateModsManager) or
 [Definitive Mod Manager (DMM)](https://www.nexusmods.com/crimsondesert/mods/633), drag
-`PirateHatHUD-2.0.0.zip` into the manager, enable the mod on the ASI page, and make
+`PirateHatHUD-2.0.1.zip` into the manager, enable the mod on the ASI page, and make
 sure the ASI loader is enabled. Restart the game.
 
 If you use another ASI loader, put `PirateHatHUD.asi` and `PirateHatHUD.ini` together
 in its plugin folder. The default icon and sound are built into the mod, so you don't
 need to copy a PNG or WAV.
 
-Version 2.0.0 accepts your existing 1.2.12 settings. Back up your INI and check
-that you have only one ASI installed. Older versions used `config.ini`. Move those settings into
-`PirateHatHUD.ini`. The old filename is still accepted if the new file is missing.
+Version 2.0.1 accepts your existing settings from 2.0.0 and 1.2.12. Back up your
+INI and check that you have only one ASI installed. If you still use `config.ini`,
+move those settings into `PirateHatHUD.ini`. The mod reads the old file when the
+new one is missing.
 
 For CDUMM or DMM updates, close the game and enable the mod in the manager before
 importing the new archive. In CDUMM, updating a disabled mod can leave an extra ASI
@@ -319,7 +320,7 @@ SDK, the C++ CMake tools, and Git. From PowerShell:
 ```
 
 This builds Release, runs the architecture checks and tests, and creates
-`dist/PirateHatHUD-2.0.0.zip`. The unpacked mod is in
+`dist/PirateHatHUD-2.0.1.zip`. The unpacked mod is in
 `build/ninja/Release/PirateHatHUD/`. For Debug, add `-Configuration Debug`.
 Dependencies are downloaded on the first build. The ASI embeds the editor markup,
 styles, RmlUi Core and FreeType. No separate UI installation is needed.
